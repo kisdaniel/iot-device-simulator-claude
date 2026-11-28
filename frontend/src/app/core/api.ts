@@ -11,6 +11,8 @@ import type {
   ImportError,
   ImportMode,
   ImportSummary,
+  SwitchGroup,
+  SwitchGroupRequest,
   MqttLogEntry,
   SetSensorRequest,
   UpdateDeviceRequest,
@@ -84,6 +86,26 @@ export class Api {
     return this.http.post<ImportSummary>('/api/config/import', file, {
       params: { mode, dryRun: String(dryRun) },
     });
+  }
+
+  switchGroups(): Observable<SwitchGroup[]> {
+    return this.http.get<SwitchGroup[]>('/api/switch-groups');
+  }
+
+  switchGroup(id: string): Observable<SwitchGroup> {
+    return this.http.get<SwitchGroup>(`/api/switch-groups/${id}`);
+  }
+
+  createSwitchGroup(body: SwitchGroupRequest): Observable<SwitchGroup> {
+    return this.http.post<SwitchGroup>('/api/switch-groups', body);
+  }
+
+  updateSwitchGroup(id: string, body: SwitchGroupRequest): Observable<SwitchGroup> {
+    return this.http.put<SwitchGroup>(`/api/switch-groups/${id}`, body);
+  }
+
+  deleteSwitchGroup(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/switch-groups/${id}`);
   }
 
   /** A compose a megadott beállításokkal; a jelszó a törzsben megy, nem az URL-ben. */
