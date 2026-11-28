@@ -566,3 +566,49 @@ export interface ImportErrorResponse {
   message: string;
   errors: ImportError[];
 }
+
+/** Az MQTT-csoportnév megengedett alakja: angol ábécé betűi, számok és kötőjel. */
+export const MQTT_GROUP_NAME_PATTERN = /^[A-Za-z0-9-]+$/;
+export const MQTT_GROUP_NAME_MAX = 64;
+export const GROUP_NAME_MAX = 255;
+
+/**
+ * MQTT-csoportnév a megnevezésből, ha a felhasználó nem adott meg: ékezetek nélkül,
+ * kisbetűvel, a nem megengedett karakterek helyén kötőjellel („Nappali lámpák” →
+ * „nappali-lampak”). Üres eredmény helyett „csoport”.
+ */
+export function mqttGroupName(name: string): string {
+  const slug = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, MQTT_GROUP_NAME_MAX)
+    .replace(/-+$/, '');
+  return slug || 'csoport';
+}
+
+/** Egy kapcsoló a csoportban: az eszköz és a kapcsoló sorszáma. */
+export interface SwitchGroupMember {
+  deviceId: string;
+  switchIndex: number;
+}
+
+/** Kapcsolócsoport. */
+export interface SwitchGroup {
+  id: string;
+  name: string;
+  /** Ebből képződnek majd a csoport MQTT-topicjai. */
+  mqttName: string;
+  members: SwitchGroupMember[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Létrehozás és módosítás törzse; üres vagy hiányzó mqttName esetén a megnevezésből képződik. */
+export interface SwitchGroupRequest {
+  name: string;
+  mqttName?: string | null;
+  members: SwitchGroupMember[];
+}
