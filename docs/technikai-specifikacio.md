@@ -144,6 +144,8 @@ interface TemperatureState {
 | `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `created_at`, `updated_at` |
 | `switches` | `device_id`, `idx`, `output`, `source`, valamint a `MeterState` mezői (mérő nélkül NULL) |
 | `temperature_sensors` | `device_id`, `idx`, `address`, `tc`, `error` |
+| `switch_groups` | `id`, `name`, `mqtt_name` (egyedi, `COLLATE NOCASE` indexszel), `created_at`, `updated_at` |
+| `switch_group_members` | `group_id`, `device_id`, `idx`, `position`; kulcs: (`group_id`, `device_id`, `idx`); mindkét idegen kulcs `ON DELETE CASCADE` |
 
 A `switches` és a `temperature_sensors` sorai az eszközzel együtt törlődnek (`ON DELETE CASCADE`).
 
@@ -435,7 +437,16 @@ Konfiguráció és üzemeltetés:
 | GET | `/api/config/export?includeState=true` | – | A teljes konfiguráció letölthető JSON fájlként (`iot-simulator-config-<dátum>.json`, `Content-Disposition: attachment`); alapból állapottal, `includeState=false` esetén nélküle |
 | POST | `/api/config/import?mode=merge` | a JSON konfiguráció | Import `merge` (alapérték), `replace` vagy `seed` módban; válasz: `{ mode, applied, skipped, created, updated, unchanged, removed, broker }`, az eszközök nevével, típusával és azonosítójával; hibás fájlra 400: `{ message, errors: [{ path, device, message }] }` |
 | POST | `/api/config/import?mode=merge&dryRun=true` | mint fent | Csak ellenőrzés és összesítés, írás nélkül; a felület ezzel mutat előnézetet |
+| GET | `/api/switch-groups` | – | Kapcsolócsoportok listája: `{ id, name, mqttName, members: [{ deviceId, switchIndex }], createdAt, updatedAt }` |
+| GET | `/api/switch-groups/:id` | – | Egy csoport; 404, ha nincs |
+| POST | `/api/switch-groups` | `{ name, mqttName?, members }` | Új csoport (201); üres vagy hiányzó `mqttName` esetén a névből képzi |
+| PUT | `/api/switch-groups/:id` | mint fent | A csoport teljes cseréje (a tagok sorrendje is) |
+| DELETE | `/api/switch-groups/:id` | – | Törlés (204); az eszközöket nem érinti |
 | GET | `/api/health` | – | `{ status, mqtt }`; a Docker egészség-ellenőrzése hívja |
+
+**Kapcsolócsoportok.** A `name` trimelve 1–255 karakter; a `mqttName` legfeljebb 64 karakter, minta: `^[A-Za-z0-9-]+$`; a `members` legfeljebb 500 elem. Megadott, de foglalt MQTT-név (kis- és nagybetűtől függetlenül) 409; ismeretlen eszköz, nem létező kimenet vagy kétszer szereplő tag 400. Képzés (`mqttGroupName` a `shared` csomagban): NFD-normalizálás és az ékezetek levágása, kisbetű, minden más karaktersorozat helyén egy kötőjel, a szélső kötőjelek nélkül, legfeljebb 64 karakter; ha üres marad, `csoport`. Foglalt képzett névhez `-2`, `-3` … utótag kerül.
+
+A tagságnak csak az eszközre van idegen kulcsa, a `switches` táblára nincs, mert az eszköz mentése a kapcsolósorokat törli és újra beszúrja. Eszköztörléskor a kaszkád viszi a tagságot; ha a relék száma csökken, a megszűnt kimenetre mutató tagot a szolgáltatás olvasáskor (`GET` listán és egy csoporton) törli.
 
 A `GET /api/broker` válaszában a `managedByEnv` mező jelzi, ha a beállítás környezeti változóból jön; ilyenkor a `PUT /api/broker` 409-et ad.
 
@@ -469,6 +480,7 @@ A protokollismeret a profilokban van, minden más réteg protokollfüggetlen: ú
 | `EventsModule` | Belső eseménybusz (RxJS `Subject`) és az SSE végpont |
 | `HomeAssistantModule` | Home Assistant MQTT-konfiguráció generálása a futó eszközök állapotából (lásd lent) |
 | `ConfigIoModule` | JSON konfiguráció exportja és importja, az indításkori betöltés (`CONFIG_FILE`) |
+| `SwitchGroupsModule` | Kapcsolócsoportok REST kontrollere és szabályai: MQTT-név képzése és egyedisége, tagok ellenőrzése, megszűnt tagok eltakarítása |
 
 A profil az egyetlen hely, ahol topic és üzenetformátum szerepel:
 
@@ -504,7 +516,7 @@ interface ProfileContext {
 
 | Elem | Tartalom |
 | --- | --- |
-| Útvonalak | `/` eszközlista, `/devices/new`, `/devices/:id`, `/devices/:id/edit`, `/homeassistant`, `/settings` |
+| Útvonalak | `/` eszközlista, `/devices/new`, `/devices/:id`, `/devices/:id/edit`, `/groups`, `/groups/new`, `/groups/:id/edit`, `/homeassistant`, `/settings` |
 | `DeviceStore` | Signal-alapú tár: az eszközök térképe azonosító szerint; induláskor REST-ből tölt, utána az SSE eseményekből frissül |
 | `ApiService` | Típusos `HttpClient` hívások a fenti végpontokra |
 | `EventStreamService` | `EventSource` az `/api/events` címre, megszakadás után teljes újratöltéssel |
@@ -514,6 +526,7 @@ interface ProfileContext {
 | `SwitchControl`, `MeterControl`, `TemperatureControl` | Újrahasználható vezérlők a listán és a részletezőn |
 | `BrokerSettingsComponent` | Brokerűrlap és kapcsolatteszt |
 | `ConfigTransfer` | A Beállítások oldalon: export (állapottal vagy anélkül), import fájlválasztással, móddal (összefésülés vagy csere), előnézettel és mezőszintű hibalistával |
+| `GroupList`, `GroupForm` | Csoportlista szerkesztés és törlés gombokkal, alul középen „Új csoport”; űrlap a megnevezéssel, az MQTT-csoportnévvel (a képzett név előnézetével) és a tagok listájával (hozzáadás legördülőből, eltávolítás) |
 | `HomeAssistantPage` | Eszközválasztás, YAML-előnézet, másolás és letöltés; minden változásra újra lekéri a konfigurációt |
 
 A kapcsoló a felületen nem optimista: a kattintás REST-hívást indít, és a megjelenített állapot a visszajövő `device.updated` eseményből változik. Így a felület mindig azt mutatja, amit az eszköz ténylegesen közzétett.
@@ -799,7 +812,7 @@ A protokolltesztekhez szükséges referenciaforgalmat egy valódi Plus 1PM, egy 
 4. **Mérési modell.** Fogyasztásmérés Shelly eszközön, percenkénti `aenergy`, mérővezérlő a felületen.
 5. **Add-on.** `temperature:<id>` komponensek, `Temperature.GetStatus`, hőmérővezérlő.
 6. **Tasmota.** `POWER`, `STATE`, `SENSOR`, `STATUS`, `TelePeriod`, több relé, DS18B20 hőmérők, discovery.
-7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga).
+7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok.
 8. **Lezárás.** Protokolltesztek valós forgalom alapján, végponti próba, README.
 
 ## Verziókezelés és commit-szabályok
