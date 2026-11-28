@@ -1,0 +1,63 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+  <h1 class="h3 mb-0 me-auto">Kapcsolócsoportok</h1>
+</div>
+<p class="text-secondary mb-4">
+  A kapcsolók csoportokba rendezhetők; egy kapcsoló több csoportban is lehet. A csoport MQTT-nevéből
+  képződnek majd a csoport topicjai.
+</p>
+
+@if (error(); as message) {
+  <div class="alert alert-danger" role="alert">{{ message }}</div>
+}
+
+@if (groups(); as list) {
+  @if (list.length === 0) {
+    <div class="card">
+      <div class="card-body text-center py-5 text-secondary">
+        <p class="h5 text-body">Még nincs csoport</p>
+        <p class="mb-0">Hozz létre egyet az alábbi gombbal, és add hozzá a kapcsolókat.</p>
+      </div>
+    </div>
+  } @else {
+    <div class="list-group" data-testid="group-list">
+      @for (group of list; track group.id) {
+        <div class="list-group-item py-3" [attr.data-group]="group.mqttName">
+          <div class="d-flex flex-wrap align-items-start gap-2">
+            <div class="me-auto">
+              <div class="fw-semibold">{{ group.name }}</div>
+              <div class="small text-secondary">
+                MQTT: <code>{{ group.mqttName }}</code> · {{ group.members.length }} kapcsoló
+              </div>
+            </div>
+            <a
+              class="btn btn-sm btn-outline-secondary"
+              [routerLink]="['/groups', group.id, 'edit']"
+            >
+              <i class="bi bi-pencil me-1" aria-hidden="true"></i>Szerkesztés
+            </a>
+            <button type="button" class="btn btn-sm btn-outline-danger" (click)="remove(group)">
+              <i class="bi bi-trash me-1" aria-hidden="true"></i>Törlés
+            </button>
+          </div>
+          @if (group.members.length > 0) {
+            <div class="d-flex flex-wrap gap-1 mt-2">
+              @for (member of group.members; track memberKey(member)) {
+                <span class="badge text-bg-light border fw-normal">{{
+                  memberLabel(devices(), member)
+                }}</span>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+} @else {
+  <div class="text-secondary" role="status">Betöltés…</div>
+}
+
+<div class="sticky-bottom py-3 mt-3 text-center">
+  <a class="btn btn-primary shadow-sm" routerLink="/groups/new" data-testid="new-group">
+    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Új csoport
+  </a>
+</div>

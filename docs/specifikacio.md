@@ -127,14 +127,25 @@ A követelmények azonosítója a technikai specifikációban és a tesztekben h
 | F-81 | Beállítható, hogy a compose a szimulátort is indítsa (alapból nem). A szimulátor képét nem építi: feltételezi, hogy az már megvan a gépen; a kép neve a felületen megadható (alapértéke `iot-device-simulator:latest`), és a compose nem próbálja letölteni. A szimulátor automatikusan a compose brokeréhez kapcsolódik (a generált Mosquittóhoz, jelszavas védelemnél a megadott felhasználóval, vagy a megadott külső brokerhez), a felülete a 3000-es porton érhető el, az adatai a compose melletti mappába kerülnek (F-75). Választható, hogy első induláskor a mostani eszközlistát töltse be; ekkor a felület megmondja, hová kell menteni az exportált JSON fájlt. | K |
 | F-82 | A szimulátor saját `docker-compose.yml`-je és a README a képet `iot-device-simulator:latest` néven építi, hogy a generált compose által feltételezett kép a szokásos építés után rendelkezésre álljon. | K |
 
+### Kapcsolócsoportok
+
+| Azonosító | Követelmény | Prioritás |
+| --- | --- | --- |
+| F-90 | A felhasználó kapcsolócsoportokat hozhat létre, listázhat, szerkeszthet és törölhet (törlés megerősítéssel). A csoport törlése az eszközöket és a kapcsolókat nem érinti. | K |
+| F-91 | A csoport megnevezése kötelező, 1–255 karakter (a szélső szóközök nem számítanak). | K |
+| F-92 | A csoportnak MQTT-csoportneve is van: legfeljebb 64 karakter, csak az angol ábécé betűi, számok és kötőjel. Ebből képződnek majd a csoport MQTT-topicjai. A név egyedi, a kis- és nagybetű nem számít. Ha a felhasználó üresen hagyja, a megnevezésből képződik (ékezetek nélkül, kisbetűvel, a többi karakter helyén kötőjel, pl. „Földszinti világítás” → `foldszinti-vilagitas`), foglalt név esetén sorszámmal (`-2`, `-3` …); a képzett nevet a felület a mező alatt előre mutatja. | K |
+| F-93 | Egy csoportnak tetszőleges számú kapcsoló lehet tagja, bármely eszközről és bármely kimenetről; egy kapcsoló több csoportnak is tagja lehet. A tagok listájához kapcsoló hozzáadható és onnan eltávolítható; egy kapcsoló egy csoportban csak egyszer szerepelhet. | K |
+| F-94 | Ha egy eszközt törölnek, vagy a relék számát úgy csökkentik, hogy egy tag kapcsolója megszűnik, a tagság automatikusan kikerül a csoportból; a csoport maga megmarad. | K |
+
 ## Felhasználói felület
 
-A felület egyoldalas Angular alkalmazás Bootstrap stílussal, négy képernyővel. A nyelve magyar.
+A felület egyoldalas Angular alkalmazás Bootstrap stílussal, öt képernyővel. A nyelve magyar.
 
 | Képernyő | Tartalom | Műveletek |
 | --- | --- | --- |
 | Eszközlista (kezdőlap) | Eszközönként egy kártya: név, típus, azonosító, kapcsolati állapot, kapcsolók, aktuális teljesítmény, hőmérsékletek. Fejlécben a broker állapota. | Kapcsoló átbillentése közvetlenül a kártyán; új eszköz; szűrés típusra és névre. |
 | Eszköz részletei | Kapcsolónként egy blokk: állapot, terhelés (W), feszültség (V), áramerősség (A), energiaszámláló. Hőmérőnként egy beviteli mező és csúszka. Az eszköz MQTT topicjai. Üzenetnapló. | Kapcsolás; mért értékek megadása; számláló nullázása; lekapcsolás és visszakapcsolás; szerkesztés; törlés (megerősítéssel). |
+| Csoportok | A kapcsolócsoportok listája: megnevezés, MQTT-csoportnév, a tagok száma és felsorolása (eszköz és kimenet). Alul középen az „Új csoport” gomb. A csoport űrlapján a megnevezés, az MQTT-csoportnév (üresen a képzett név előnézetével) és a tagok listája. | Új csoport; szerkesztés; törlés (megerősítéssel); kapcsoló hozzáadása legördülő listából és eltávolítása. |
 | Home Assistant | A felvett eszközök listája jelölőnégyzetekkel. Két fül: a generált Home Assistant konfiguráció és a `docker-compose.yml` előnézete, mindkettőn a mentés helyével. A compose fülön a beállítások: Mosquitto (igen/nem), jelszavas védelem felhasználónévvel és jelszóval, külső broker címe, ha nincs Mosquitto, valamint Node-RED (igen/nem) és a szimulátor (igen/nem, a kép nevével és a kezdő eszközlistával). Darabszámok és figyelmeztetések. | Eszközök kiválasztása; discoveryvel felvett Tasmota eszközök bevonása; a compose beállításai; másolás; letöltés. |
 | Beállítások | Broker kapcsolati adatai, kapcsolati állapot és az utolsó hibaüzenet. | Mentés; kapcsolat tesztelése; konfiguráció exportálása és importálása JSON fájlból, előnézettel. |
 
@@ -159,4 +170,5 @@ Az alábbi döntéseket feltételezésként hoztam meg; bármelyik módosíthat�
 - [ ] **Shelly MQTT-beállítások.** Mindhárom csatorna alapból bekapcsolt (RPC-értesítések, általános állapotüzenetek, MQTT-vezérlés), eszközönként kikapcsolhatók. A valós eszközön az általános állapotüzenet alapból kikapcsolt.
 - [ ] **Egy broker.** Minden eszköz ugyanazon a közös brokerkapcsolaton közlekedik. Kell-e eszközönként eltérő broker?
 - [ ] **Automatikus értékgenerálás.** Az értékeket csak kézzel lehet megadni. Kell-e később időbeli forgatókönyv (pl. ingadozó fogyasztás, lassan változó hőmérséklet)?
+- [ ] **Csoportok MQTT-n és exportban.** A csoportok egyelőre csak a szimulátorban élnek: MQTT-topicjuk még nincs (az MQTT-csoportnév ennek az előkészítése), és a JSON export sem tartalmazza őket. Mindkettő egy következő lépés.
 - [ ] **Gen3 és Gen4 azonosítók.** A 2PM Gen3 és az 1PM Gen4 azonosítója és modellkódja a többi eszköz névmintájából következtetett; valós eszközzel vagy a gyártói adatlappal ellenőrizendő.
