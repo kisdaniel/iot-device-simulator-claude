@@ -1,0 +1,113 @@
+<h1 class="h3 mb-4">{{ id() ? 'Csoport szerkesztése' : 'Új csoport' }}</h1>
+
+@if (error(); as message) {
+  <div class="alert alert-danger" role="alert">{{ message }}</div>
+}
+
+@if (loaded()) {
+  <form class="row g-4" novalidate (submit)="$event.preventDefault(); submit()">
+    <div class="col-lg-5">
+      <div class="card">
+        <div class="card-header">Csoport</div>
+        <div class="card-body">
+          <div class="mb-3">
+            <label for="groupName" class="form-label">Megnevezés</label>
+            <input
+              id="groupName"
+              class="form-control"
+              [attr.maxlength]="nameMax"
+              [class.is-invalid]="submitted() && nameError()"
+              [value]="name()"
+              (input)="setName($event)"
+            />
+            <div class="invalid-feedback">{{ nameError() }}</div>
+          </div>
+          <div>
+            <label for="groupMqttName" class="form-label">MQTT-csoportnév</label>
+            <input
+              id="groupMqttName"
+              class="form-control font-monospace"
+              autocomplete="off"
+              [attr.maxlength]="mqttMax"
+              [placeholder]="derivedMqttName()"
+              [class.is-invalid]="mqttError()"
+              [value]="mqttName()"
+              (input)="setMqttName($event)"
+            />
+            <div class="invalid-feedback">{{ mqttError() }}</div>
+            <div class="form-text" data-testid="mqtt-hint">
+              Az angol ábécé betűi, számok és kötőjel. Ebből képződnek majd a csoport MQTT-topicjai.
+              @if (!mqttName().trim()) {
+                Üresen hagyva a megnevezésből: <code>{{ derivedMqttName() }}</code>
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="card">
+        <div class="card-header">Kapcsolók ({{ members().length }})</div>
+        <ul class="list-group list-group-flush" data-testid="members">
+          @for (member of members(); track memberKey(member)) {
+            <li class="list-group-item d-flex align-items-center gap-2">
+              <span class="me-auto">{{ memberLabel(devices(), member) }}</span>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-danger"
+                [attr.aria-label]="'Eltávolítás: ' + memberLabel(devices(), member)"
+                (click)="removeMember(member)"
+              >
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+              </button>
+            </li>
+          } @empty {
+            <li class="list-group-item text-secondary">Még nincs kapcsoló a csoportban.</li>
+          }
+        </ul>
+        <div class="card-footer">
+          @if (options().length > 0) {
+            <div class="input-group input-group-sm">
+              <select
+                id="groupAddSwitch"
+                class="form-select"
+                aria-label="Hozzáadandó kapcsoló"
+                [value]="selected()"
+                (change)="select($event)"
+              >
+                <option value="">Válassz kapcsolót…</option>
+                @for (option of options(); track option.key) {
+                  <option [value]="option.key">{{ option.label }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                class="btn btn-outline-primary"
+                [disabled]="!selected()"
+                (click)="add()"
+              >
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Hozzáadás
+              </button>
+            </div>
+          } @else {
+            <div class="small text-secondary">
+              @if (store.count() === 0) {
+                Még nincs eszköz; előbb vegyél fel egyet az Eszközök oldalon.
+              } @else {
+                Minden kapcsoló a csoportban van.
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 d-flex gap-2">
+      <button type="submit" class="btn btn-primary" [disabled]="saving()">Mentés</button>
+      <a class="btn btn-outline-secondary" routerLink="/groups">Mégse</a>
+    </div>
+  </form>
+} @else if (!error()) {
+  <div class="text-secondary" role="status">Betöltés…</div>
+}
