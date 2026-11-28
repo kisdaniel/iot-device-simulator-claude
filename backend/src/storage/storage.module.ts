@@ -6,19 +6,28 @@ import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/env.js';
 import { DeviceEntity } from './entities/device.entity.js';
 import { SettingEntity } from './entities/setting.entity.js';
+import { SwitchGroupMemberEntity } from './entities/switch-group-member.entity.js';
+import { SwitchGroupEntity } from './entities/switch-group.entity.js';
 import { SwitchEntity } from './entities/switch.entity.js';
 import { TemperatureSensorEntity } from './entities/temperature-sensor.entity.js';
 import { InitialSchema1794650000000 } from './migrations/1794650000000-initial-schema.js';
+import { SwitchGroups1795900000000 } from './migrations/1795900000000-switch-groups.js';
 import { DeviceStore } from './device.store.js';
 import { SettingsStore } from './settings.store.js';
+import { SwitchGroupStore } from './switch-group.store.js';
 
 export const ENTITIES = [
   SettingEntity,
   DeviceEntity,
   SwitchEntity,
   TemperatureSensorEntity,
+  SwitchGroupEntity,
+  SwitchGroupMemberEntity,
 ];
-export const MIGRATIONS = [InitialSchema1794650000000];
+export const MIGRATIONS = [
+  InitialSchema1794650000000,
+  SwitchGroups1795900000000,
+];
 
 export const DATABASE_FILE = 'simulator.sqlite';
 
@@ -45,7 +54,7 @@ export function databasePath(dataDir: string): string {
     }),
     TypeOrmModule.forFeature(ENTITIES),
   ],
-  providers: [SettingsStore, DeviceStore],
-  exports: [TypeOrmModule, SettingsStore, DeviceStore],
+  providers: [SettingsStore, DeviceStore, SwitchGroupStore],
+  exports: [TypeOrmModule, SettingsStore, DeviceStore, SwitchGroupStore],
 })
 export class StorageModule {}
