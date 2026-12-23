@@ -15,6 +15,14 @@ staleAfterMs: 30000          # ennyi ms adat nélkül a mérő elérhetetlen (0 
 shellyPollIntervalMs: 15000  # Shelly.GetStatus MQTT RPC-n; 0 = csak az eszköz saját üzenetei
 tasmotaPollIntervalMs: 10000 # Tasmota "Status 10"; 0 = csak a TelePeriod üzenetek (alapból 300 s!)
 
+# Jelszóvédelem (opcionális). Ha nincs megadva jelszó, a felület szabadon elérhető.
+# Hash: npm run -s hash-password -w energy-monitor/backend
+# Környezeti változóval (pl. Kubernetes Secret) is megadható: AUTH_PASSWORD_HASH, AUTH_SESSION_SECRET
+# auth:
+#   passwordHash: "scrypt$16384$8$1$...$..."
+#   sessionTtlHours: 720       # ennyi óráig marad belépve (30 nap)
+#   sessionSecret: "..."       # openssl rand -hex 32; nélküle újraindításkor újra be kell lépni
+
 # Energiaösszesítés: óránként, SQLite-ban (DATA_DIR/energy.sqlite; alap DATA_DIR: ./data)
 energy:
   enabled: true

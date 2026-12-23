@@ -11,6 +11,7 @@ import {
   NotFoundException,
   Query,
 } from '@nestjs/common';
+import { Public } from '../auth/auth.guard.js';
 import { EnergyState } from '../energy/energy-state.service.js';
 import { EnergyHistoryService } from '../history/energy-history.service.js';
 
@@ -21,6 +22,7 @@ export class ApiController {
     private readonly history: EnergyHistoryService,
   ) {}
 
+  @Public()
   @Get('health')
   health(): { status: 'ok'; mqttConnected: boolean } {
     return { status: 'ok', mqttConnected: this.state.snapshot().mqttConnected };

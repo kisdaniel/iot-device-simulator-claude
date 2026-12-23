@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { MqttConfig } from './energy-config.js';
+import type { AuthConfig, MqttConfig } from './energy-config.js';
 
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
@@ -12,6 +12,8 @@ export interface AppEnv {
   dataDir: string;
   /** A konfigurációs fájl MQTT-beállításait felülíró értékek. */
   mqttOverride: Partial<MqttConfig>;
+  /** A jelszóvédelem környezeti változókból (pl. Kubernetes Secret) felülírt értékei. */
+  authOverride: Partial<AuthConfig>;
 }
 
 export class EnvValidationError extends Error {
@@ -66,6 +68,28 @@ export function loadEnv(env: Env = process.env): AppEnv {
   }
   if (env.MQTT_CLIENT_ID) mqttOverride.clientId = env.MQTT_CLIENT_ID;
 
+  const authOverride: Partial<AuthConfig> = {};
+  const fromFile = (name: string): string | undefined => {
+    const file = env[`${name}_FILE`];
+    if (!file) return env[name] || undefined;
+    try {
+      return readFileSync(file, 'utf8').trim();
+    } catch (err) {
+      problems.push(
+        `${name}_FILE: a fájl nem olvasható (${(err as Error).message})`,
+      );
+      return undefined;
+    }
+  };
+  const hash = fromFile('AUTH_PASSWORD_HASH');
+  const password = fromFile('AUTH_PASSWORD');
+  const secret = fromFile('AUTH_SESSION_SECRET');
+  // A környezeti jelszó a fájlbeli mindkét formát felülírja.
+  if (hash) Object.assign(authOverride, { passwordHash: hash, password: null });
+  if (password)
+    Object.assign(authOverride, { password, passwordHash: hash ?? null });
+  if (secret) authOverride.sessionSecret = secret;
+
   if (problems.length > 0) throw new EnvValidationError(problems);
   return {
     port,
@@ -73,5 +97,6 @@ export function loadEnv(env: Env = process.env): AppEnv {
     dataDir: env.DATA_DIR || './data',
     logLevel,
     mqttOverride,
+    authOverride,
   };
 }

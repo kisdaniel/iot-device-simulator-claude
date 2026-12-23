@@ -166,3 +166,16 @@ export function isValidIcon(name: string): boolean {
     /^bi-[a-z0-9-]+$/.test(name)
   );
 }
+
+// --- Belépés -----------------------------------------------------------------
+
+/** GET /api/auth/status válasza. */
+export interface AuthStatus {
+  /** Be van-e kapcsolva a jelszóvédelem. */
+  enabled: boolean;
+  /** A kérés érvényes munkamenet-sütivel jött-e (kikapcsolt védelemnél mindig igaz). */
+  authenticated: boolean;
+}
+
+/** A WebSocket bezárási kódja, ha a kapcsolat belépés nélkül jött. */
+export const WS_CLOSE_UNAUTHORIZED = 4401;

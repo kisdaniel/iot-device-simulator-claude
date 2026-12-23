@@ -1,5 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ENERGY_PERIODS, type EnergyPeriod } from '@energy-monitor/shared';
+import { Auth } from './core/auth';
 import { EnergyApi } from './core/energy-api';
 import { EnergySocket } from './core/energy-socket';
 import { Schematic } from './schematic/schematic';
@@ -52,13 +61,15 @@ const sinceFormat = new Intl.DateTimeFormat('hu-HU', {
 
 @Component({
   selector: 'app-root',
-  imports: [Schematic],
+  imports: [Schematic, FormsModule],
   templateUrl: './app.html',
   styleUrl: './app.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class App {
+  protected readonly auth = inject(Auth);
   protected readonly socket = inject(EnergySocket);
+  protected password = '';
   protected readonly energyApi = inject(EnergyApi);
   protected readonly mode = signal<ViewMode>(stored(MODE_KEY, ['1', '3'], '1') === '3' ? 3 : 1);
   protected readonly period = signal<DisplayPeriod>(
@@ -68,7 +79,21 @@ export class App {
   protected readonly Math = Math;
 
   constructor() {
-    this.energyApi.select(this.period() === 'live' ? null : (this.period() as EnergyPeriod));
+    // Adat csak belépés után (vagy kikapcsolt védelemnél) jön.
+    effect(() => {
+      if (this.auth.state() === 'ready') {
+        this.socket.start();
+        this.energyApi.select(this.period() === 'live' ? null : (this.period() as EnergyPeriod));
+      } else {
+        this.socket.stop();
+        this.energyApi.select(null);
+      }
+    });
+  }
+
+  protected async submitLogin(): Promise<void> {
+    await this.auth.login(this.password);
+    if (this.auth.state() === 'ready') this.password = '';
   }
 
   protected readonly isLive = computed(() => this.period() === 'live');
@@ -117,6 +142,6 @@ export class App {
   protected setPeriod(period: DisplayPeriod): void {
     this.period.set(period);
     store(PERIOD_KEY, period);
-    this.energyApi.select(period === 'live' ? null : period);
+    if (this.auth.state() === 'ready') this.energyApi.select(period === 'live' ? null : period);
   }
 }
