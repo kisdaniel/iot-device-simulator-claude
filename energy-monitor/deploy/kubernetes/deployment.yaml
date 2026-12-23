@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: energy-monitor
+  labels:
+    app.kubernetes.io/name: energy-monitor
+spec:
+  replicas: 1 # az SQLite adatbázist egyszerre csak egy példány írhatja
+  strategy:
+    type: Recreate # a régi pod leáll, mielőtt az új elindul (RWO kötet, SQLite)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: energy-monitor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: energy-monitor
+    spec:
+      # A pod a PV nodeAffinity-je miatt magától arra a gépre kerül, ahol az adatkönyvtár van.
+      # Privát GHCR képhez: microk8s kubectl -n energy-monitor create secret docker-registry ghcr-pull ...
+      # imagePullSecrets:
+      #   - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      terminationGracePeriodSeconds: 30 # leálláskor kiírja a még gyűjtött energiaadatokat
+      containers:
+        - name: energy-monitor
+          image: energy-monitor # a kustomization.yaml images része cseréli
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3100
+          env:
+            - name: TZ
+              value: Europe/Budapest
+            - name: ENERGY_CONFIG
+              value: /config/energy.yaml
+            - name: DATA_DIR
+              value: /data
+          # AUTH_PASSWORD_HASH, AUTH_SESSION_SECRET (és ha kell, MQTT_PASSWORD) a Secretből.
+          envFrom:
+            - secretRef:
+                name: energy-monitor-auth
+                optional: true
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ['ALL']
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: energy-monitor-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: energy-monitor-data

@@ -1,0 +1,43 @@
+# Az energiaösszesítés SQLite adatbázisa (DATA_DIR=/data) egy kijelölt gép könyvtárában.
+# A könyvtárat előre létre kell hozni a gépen, a konténer felhasználójának (1000) írhatóan:
+#   sudo mkdir -p /var/lib/microk8s-persistent-volume/energy-monitor
+#   sudo chown 1000:1000 /var/lib/microk8s-persistent-volume/energy-monitor
+# Méret: néhány tíz mérő mellett évente legfeljebb néhányszor 10 MB.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: local-persistent-volume-docker1-energy-monitor
+  labels:
+    volumeForApp: energy-monitor
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-storage
+  local:
+    path: /var/lib/microk8s-persistent-volume/energy-monitor
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - raspberrypi4-docker1 # a gép neve: microk8s kubectl get nodes
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: energy-monitor-data
+spec:
+  storageClassName: local-storage
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  selector:
+    matchLabels:
+      volumeForApp: energy-monitor

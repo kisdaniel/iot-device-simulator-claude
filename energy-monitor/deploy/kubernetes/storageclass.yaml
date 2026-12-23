@@ -1,0 +1,10 @@
+# Helyi (géphez kötött) kötetek StorageClass-a. Csak akkor kell, ha a fürtben még nincs
+# local-storage nevű StorageClass. A WaitForFirstConsumer miatt a PVC csak akkor kötődik,
+# amikor a pod ütemezése megtörténik, így a PV nodeAffinity-je szerinti gépre kerül.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-storage
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain

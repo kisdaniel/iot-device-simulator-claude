@@ -11,3 +11,6 @@ coverage/
 .DS_Store
 # Az energiamonitor helyi (valódi eszközöket tartalmazó) konfigurációja
 energy-monitor/config/energy.yaml
+# Az energiamonitor Kubernetes-telepítésének helyi fájljai (jelszó, saját konfiguráció)
+energy-monitor/deploy/kubernetes/energy.yaml
+energy-monitor/deploy/kubernetes/secret.env
