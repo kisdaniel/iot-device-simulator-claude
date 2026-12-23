@@ -80,6 +80,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.box-flow {
+  font-size: 11px;
+  fill: var(--bs-body-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.box-flow-icon {
+  font-family: bootstrap-icons;
+  font-size: 12px;
+}
+
 .box-line {
   font-size: 11px;
   fill: var(--bs-secondary-color);

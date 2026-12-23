@@ -27,6 +27,52 @@ export interface Box {
   online: boolean;
   /** Fázisjelölő egyfázisú mérőnél (L1/L2/L3). */
   badge: string | null;
+  /** Irányonkénti összesítő sorok nyíllal (a főmérőnél: vételezés, betáplálás). */
+  flows: FlowLine[];
+}
+
+export interface FlowLine {
+  direction: 'import' | 'export';
+  /** Bootstrap Icons osztály a nyílhoz. */
+  icon: string;
+  color: string;
+  text: string;
+}
+
+/**
+ * A főmérő fázisonkénti értékeiből a vételezés és a betáplálás külön összege:
+ * a vételező fázisok (+) és a betápláló fázisok (−) összege. Így látszik, ha
+ * például L1-en vételez, L3-on betáplál, amit a nettó érték eltakarna.
+ */
+export function gridFlowTotals(power: PhaseValues): { import: number; export: number } {
+  let imported = 0;
+  let exported = 0;
+  for (const value of power) {
+    if (value > 0) imported += value;
+    else exported -= value;
+  }
+  return { import: imported, export: exported };
+}
+
+function gridFlowLines(power: PhaseValues): FlowLine[] {
+  const totals = gridFlowTotals(power);
+  const lines: FlowLine[] = [];
+  // A nyíl az ábra irányát követi: a hálózat balra van, a ház jobbra.
+  if (totals.import >= 1)
+    lines.push({
+      direction: 'import',
+      icon: 'bi-arrow-right',
+      color: COLORS.import,
+      text: `Vételezés ${formatPower(totals.import)}`,
+    });
+  if (totals.export >= 1)
+    lines.push({
+      direction: 'export',
+      icon: 'bi-arrow-left',
+      color: COLORS.export,
+      text: `Betáplálás ${formatPower(totals.export)}`,
+    });
+  return lines;
 }
 
 export interface Wire {
@@ -183,13 +229,14 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
     lines: [Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'],
     online: grid.online,
     badge: null,
+    flows: [],
   });
   boxes.push({
     id: grid.id,
     kind: 'meter',
-    x: 185,
+    x: 175,
     y: BUS_Y - 55,
-    w: 130,
+    w: 150,
     h: 110,
     icon: 'bi-speedometer2',
     title: grid.name,
@@ -197,6 +244,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
     lines: phaseLines(grid, mode),
     online: grid.online,
     badge: null,
+    flows: grid.online ? gridFlowLines(grid.power) : [],
   });
   const gridColor = gridTotal >= 0 ? COLORS.import : COLORS.export;
   for (const lane of nodeLanes(grid, mode)) {
@@ -205,7 +253,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
     const color = laneColor(mode, lane, gridColor);
     wires.push({
       id: `grid-in-${lane}`,
-      d: `M140 ${y} H185`,
+      d: `M140 ${y} H175`,
       power: p,
       color,
       label: null,
@@ -214,7 +262,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
     });
     wires.push({
       id: `grid-bus-${lane}`,
-      d: `M315 ${y} H${BUS_X0}`,
+      d: `M325 ${y} H${BUS_X0}`,
       power: p,
       color,
       label: null,
@@ -243,6 +291,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         lines: ['DC'],
         online: source.online,
         badge: null,
+        flows: [],
       });
       wires.push({
         id: `${source.id}-pv-dc`,
@@ -270,6 +319,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
       lines: phaseLines(source, mode).length ? phaseLines(source, mode) : ['AC kimenet'],
       online: source.online,
       badge: source.phases === 1 ? source.phase : null,
+      flows: [],
     });
     const srcLanes = nodeLanes(source, mode);
     for (const lane of srcLanes) {
@@ -308,6 +358,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         ].filter(Boolean),
         online: source.online,
         badge: null,
+        flows: [],
       });
       // Pozitív = kisütés: az akkutól az inverter felé folyik.
       wires.push({
@@ -346,6 +397,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
       lines: phaseLines(node, mode),
       online: node.online,
       badge: node.phases === 1 ? node.phase : null,
+      flows: [],
     });
     for (const lane of nl) {
       const x = ax + dropOffset(nl.length, lane);
@@ -405,7 +457,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         }));
 
   // A kiegészítő sorok miatt a doboz lefelé nőhet (a vezetékek alatta futnak).
-  for (const box of boxes) box.h = Math.max(box.h, 86 + box.lines.length * 14);
+  for (const box of boxes) box.h = Math.max(box.h, 86 + (box.flows.length + box.lines.length) * 14);
 
   return {
     width: Math.max(busEnd + 50, 900),

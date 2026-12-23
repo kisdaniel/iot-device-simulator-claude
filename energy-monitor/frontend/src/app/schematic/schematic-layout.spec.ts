@@ -1,5 +1,11 @@
 import type { EnergyNode, EnergySnapshot, PhaseValues } from '@energy-monitor/shared';
-import { buildLayout, busSegmentFlows, flowDuration, formatPower } from './schematic-layout';
+import {
+  buildLayout,
+  busSegmentFlows,
+  flowDuration,
+  formatPower,
+  gridFlowTotals,
+} from './schematic-layout';
 
 function node(
   id: string,
@@ -96,5 +102,39 @@ describe('buildLayout', () => {
   it('az elérhetetlen mérő dobozát offline jelöli', () => {
     const offline = { ...snapshot, consumers: [{ ...snapshot.consumers[0], online: false }] };
     expect(buildLayout(offline, 1).boxes.find((b) => b.id === 'boiler')?.online).toBe(false);
+  });
+});
+
+describe('főmérő: vételezés és betáplálás külön', () => {
+  it('a vételező és a betápláló fázisokat külön összegzi', () => {
+    expect(gridFlowTotals([-300, 100, 50])).toEqual({ import: 150, export: 300 });
+    expect(gridFlowTotals([10, 20, 30])).toEqual({ import: 60, export: 0 });
+  });
+
+  it('a főmérő dobozában nyíllal jelöli az irányokat, csak a meglévőket', () => {
+    const meter = buildLayout(snapshot, 1).boxes.find((b) => b.kind === 'meter')!;
+    expect(meter.flows).toEqual([
+      {
+        direction: 'import',
+        icon: 'bi-arrow-right',
+        color: expect.any(String),
+        text: 'Vételezés 100 W',
+      },
+      {
+        direction: 'export',
+        icon: 'bi-arrow-left',
+        color: expect.any(String),
+        text: 'Betáplálás 300 W',
+      },
+    ]);
+    const onlyImport = {
+      ...snapshot,
+      grid: { ...snapshot.grid, power: [10, 20, 30] as PhaseValues },
+    };
+    expect(
+      buildLayout(onlyImport, 3)
+        .boxes.find((b) => b.kind === 'meter')!
+        .flows.map((f) => f.direction),
+    ).toEqual(['import']);
   });
 });

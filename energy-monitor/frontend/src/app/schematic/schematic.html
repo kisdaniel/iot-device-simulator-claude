@@ -51,8 +51,16 @@
           {{ box.title.length > 18 ? box.title.slice(0, 17) + '…' : box.title }}
         </text>
         <text class="box-value" x="12" y="72">{{ box.online ? box.value : 'nincs adat' }}</text>
+        @for (flow of box.flows; track flow.direction) {
+          <text class="box-flow" x="12" [attr.y]="90 + $index * 14">
+            <tspan class="box-flow-icon" [attr.fill]="flow.color">{{ glyph(flow.icon) }}</tspan>
+            <tspan dx="4">{{ flow.text }}</tspan>
+          </text>
+        }
         @for (line of box.lines; track $index) {
-          <text class="box-line" x="12" [attr.y]="90 + $index * 14">{{ line }}</text>
+          <text class="box-line" x="12" [attr.y]="90 + (box.flows.length + $index) * 14">
+            {{ line }}
+          </text>
         }
       </g>
     }
