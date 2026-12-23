@@ -1,0 +1,84 @@
+/**
+ * Az energiamonitor backendje és frontendje közös típusai.
+ *
+ * Előjelek (minden érték wattban):
+ * - hálózat (főmérő): pozitív = vételezés a hálózatból, negatív = betáplálás a hálózatba;
+ * - áramforrás (inverter): pozitív = termelés (AC kimenet), negatív = az inverter fogyaszt
+ *   (pl. hálózatról tölti az akkumulátort);
+ * - fogyasztó: pozitív = fogyasztás.
+ */
+
+export const PHASE_IDS = ['L1', 'L2', 'L3'] as const;
+export type PhaseId = (typeof PHASE_IDS)[number];
+
+/** Fázisonkénti teljesítmény (W) L1, L2, L3 sorrendben; a nem mért fázison 0. */
+export type PhaseValues = [number, number, number];
+
+export type PhaseCount = 1 | 3;
+
+/** A WebSocket végpont útvonala. */
+export const ENERGY_WS_PATH = '/ws';
+
+export type MeterType =
+  'shelly-gen2' | 'shelly-3em-gen3' | 'fronius-meter' | 'fronius-gen24';
+
+export type NodeKind = 'grid' | 'source' | 'consumer' | 'rest';
+
+export interface EnergyNode {
+  id: string;
+  name: string;
+  kind: NodeKind;
+  /** A mérő típusa; a számolt „nem mért fogyasztás” csomópontnál null. */
+  meterType: MeterType | null;
+  /** Hány fázisú a mérő. */
+  phases: PhaseCount;
+  /** Egyfázisú mérőnél a fázis, amelyre a mért kör csatlakozik. */
+  phase: PhaseId | null;
+  /** Fázisonkénti teljesítmény (W), a fenti előjelekkel. */
+  power: PhaseValues;
+  /** A fázisok összege (W). */
+  total: number;
+  /** Van-e friss mért érték (a staleAfterMs-en belül). */
+  online: boolean;
+  /** Az utolsó mért érték ideje (ISO), vagy null, ha még nem jött adat. */
+  updatedAt: string | null;
+  /** Inverternél: napelem- és akkumulátoradatok, ha az inverter jelenti őket. */
+  inverter?: InverterExtra;
+}
+
+export interface InverterExtra {
+  /** A napelemek DC teljesítménye (W), éjjel 0. */
+  pv: number | null;
+  /** Akkumulátor teljesítménye (W): pozitív = kisütés, negatív = töltés. */
+  battery: number | null;
+  /** Akkumulátor töltöttsége (%). */
+  soc: number | null;
+}
+
+export interface EnergySnapshot {
+  /** A pillanatkép ideje (ISO). */
+  ts: string;
+  mqttConnected: boolean;
+  grid: EnergyNode;
+  sources: EnergyNode[];
+  consumers: EnergyNode[];
+  /** A ház fogyasztásának a mért fogyasztókkal nem lefedett része (számolt). */
+  rest: EnergyNode;
+  /** A ház teljes fogyasztása: hálózat + források (számolt). */
+  house: { power: PhaseValues; total: number };
+}
+
+/** A WebSocketen a szerverről érkező üzenetek. */
+export type EnergyWsMessage = { type: 'snapshot'; data: EnergySnapshot };
+
+export function zeroPhases(): PhaseValues {
+  return [0, 0, 0];
+}
+
+export function sumPhases(values: PhaseValues): number {
+  return values[0] + values[1] + values[2];
+}
+
+export function phaseIndex(phase: PhaseId): 0 | 1 | 2 {
+  return PHASE_IDS.indexOf(phase) as 0 | 1 | 2;
+}
