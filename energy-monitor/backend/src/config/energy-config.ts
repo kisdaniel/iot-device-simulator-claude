@@ -17,6 +17,21 @@ interface MeterBase {
   phase: PhaseId | null;
   /** Az előjel megfordítása (pl. fordítva felszerelt áramváltó). */
   invert: boolean;
+  /** Mérőnkénti elavulási idő (ms); null = a globális staleAfterMs. */
+  staleAfterMs: number | null;
+}
+
+/**
+ * Shelly Gen1 (1PM, Plug S, EM, 3EM stb.): a <előtag>/relay/<n>/power vagy
+ * <előtag>/emeter/<n>/power topicon küldött egyszerű számérték (W).
+ */
+export interface ShellyGen1MeterConfig extends MeterBase {
+  type: 'shelly-gen1';
+  /** A teljes topic-előtag, pl. shellies/shelly-power-1 */
+  topicPrefix: string;
+  meter: 'relay' | 'emeter';
+  /** Egyfázisú mérésnél a csatorna; háromfázisú emeternél 0..2 = L1..L3. */
+  channel: number;
 }
 
 /** Shelly Gen2/Gen3/Gen4 egycsatornás mérés: switch:N, pm1:N vagy em1:N komponens. */
@@ -57,12 +72,15 @@ export interface FroniusGen24Config extends FroniusBase {
 }
 
 export type MeterConfig =
+  | ShellyGen1MeterConfig
   | ShellyGen2MeterConfig
   | Shelly3emMeterConfig
   | FroniusMeterConfig
   | FroniusGen24Config;
 
 export type ShellyMeterConfig = ShellyGen2MeterConfig | Shelly3emMeterConfig;
+/** A Gen1 alapértelmezett elavulási ideje: a teljesítményt csak kb. 30 s-onként küldi. */
+export const GEN1_DEFAULT_STALE_MS = 90_000;
 export type FroniusConfig = FroniusMeterConfig | FroniusGen24Config;
 
 export interface MqttConfig {
@@ -95,9 +113,9 @@ export class ConfigValidationError extends Error {
 }
 
 const ALLOWED_TYPES: Record<MeterRole, readonly MeterType[]> = {
-  grid: ['shelly-gen2', 'shelly-3em-gen3', 'fronius-meter'],
+  grid: ['shelly-gen1', 'shelly-gen2', 'shelly-3em-gen3', 'fronius-meter'],
   source: ['fronius-gen24'],
-  consumer: ['shelly-gen2', 'shelly-3em-gen3'],
+  consumer: ['shelly-gen1', 'shelly-gen2', 'shelly-3em-gen3'],
 };
 
 const SHELLY_COMPONENT = /^(switch|pm1|em1):\d+$/;
@@ -195,7 +213,7 @@ class Reader {
 }
 
 function defaultPhases(type: MeterType): PhaseCount {
-  return type === 'shelly-gen2' ? 1 : 3;
+  return type === 'shelly-gen2' || type === 'shelly-gen1' ? 1 : 3;
 }
 
 function parseMeter(
@@ -238,9 +256,36 @@ function parseMeter(
     phases,
     phase,
     invert: r.bool(raw, 'invert', path, false),
+    staleAfterMs:
+      raw.staleAfterMs === undefined || raw.staleAfterMs === null
+        ? type === 'shelly-gen1'
+          ? GEN1_DEFAULT_STALE_MS
+          : null
+        : r.int(raw, 'staleAfterMs', path, 30_000, 1000, 3_600_000),
   };
 
   switch (type) {
+    case 'shelly-gen1': {
+      const meter = r.oneOf(
+        raw,
+        'meter',
+        path,
+        ['relay', 'emeter'] as const,
+        'relay',
+      );
+      if (phases === 3 && meter !== 'emeter')
+        r.problems.push(
+          `${path}.phases: háromfázisú Gen1 mérés csak emeterrel lehet (Shelly 3EM: meter: emeter); relénél phases: 1`,
+        );
+      const topicPrefix = r.str(raw, 'topicPrefix', path).replace(/\/+$/, '');
+      return {
+        ...base,
+        type,
+        topicPrefix,
+        meter,
+        channel: r.int(raw, 'channel', path, 0, 0, 15),
+      };
+    }
     case 'shelly-gen2': {
       if (phases !== 1)
         r.problems.push(

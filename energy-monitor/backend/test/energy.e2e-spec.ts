@@ -82,6 +82,7 @@ sources:
 consumers:
   - { id: boiler, name: Bojler, type: shelly-gen2, phase: L1, topicPrefix: shelly1pmg3-test, component: "switch:0" }
   - { id: hp, name: Hőszivattyú, type: shelly-3em-gen3, topicPrefix: shelly3em63g3-test }
+  - { id: plug, name: Gen1 dugalj, type: shelly-gen1, phase: L2, topicPrefix: shellies/shelly-power-1 }
 `,
     );
     process.env.ENERGY_CONFIG = configFile;
@@ -146,17 +147,20 @@ consumers:
         },
       }),
     );
+    device.publish('shellies/shelly-power-1/relay/0/power', '63.84');
+    device.publish('shellies/shelly-power-1/relay/0', 'on');
     const snap = await waitFor(async () => {
       const s = await snapshot();
       return s.consumers.every((c) => c.online) ? s : undefined;
     });
+    expect(snap.consumers[2].power).toEqual([0, 63.8, 0]);
     expect(snap.consumers[0].power).toEqual([1200.5, 0, 0]);
     expect(snap.consumers[1].power).toEqual([300, 310, 320]);
     // ház = hálózat + inverter; egyéb = max(0, ház − fogyasztók)
     const house = snap.house.power;
     expect(snap.rest.power).toEqual(
       house.map((v, i) =>
-        Math.max(0, Math.round((v - [1500.5, 310, 320][i]) * 10) / 10),
+        Math.max(0, Math.round((v - [1500.5, 373.8, 320][i]) * 10) / 10),
       ),
     );
   });
@@ -174,6 +178,7 @@ consumers:
     expect(messages[0].data.consumers.map((c) => c.id)).toEqual([
       'boiler',
       'hp',
+      'plug',
     ]);
   });
 });
