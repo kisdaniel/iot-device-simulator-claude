@@ -8,7 +8,7 @@ Javasolt telepítés egy géphez kötött helyi kötettel. A példák microk8s-r
 | `namespace.yaml` | `energy-monitor` névtér |
 | `storageclass.yaml` | `local-storage` StorageClass (`WaitForFirstConsumer`); csak ha még nincs a fürtben |
 | `storage.yaml` | PersistentVolume a gép egy könyvtárán, és a hozzá tartozó PersistentVolumeClaim |
-| `deployment.yaml` | 1 példány, `Recreate` stratégia, health-ellenőrzés, nem root felhasználó |
+| `deployment.yaml` | 1 példány a kötet gépéhez kötve, `Recreate` stratégia, health-ellenőrzés, nem root felhasználó |
 | `service.yaml`, `ingress.yaml` | Elérés a fürtön belül és az NGINX ingressen át |
 
 ## 1. A kép
@@ -47,14 +47,14 @@ A `kustomization.yaml` `images` részében írd át a `newName`/`newTag` érték
 
 ## 2. Az adatkönyvtár a gépen
 
-A `storage.yaml` PersistentVolume-ja a `raspberrypi4-docker1` gép `/var/lib/microk8s-persistent-volume/energy-monitor` könyvtárát használja. A pod a PV `nodeAffinity`-je miatt magától erre a gépre kerül. A könyvtárat előre létre kell hozni, a konténer felhasználójának (uid 1000) írhatóan:
+A `storage.yaml` PersistentVolume-ja a `raspberrypi4-docker1` gép `/var/lib/microk8s-persistent-volume/energy-monitor` könyvtárát használja. A podot a `deployment.yaml` `nodeAffinity` része köti ugyanerre a gépre. A PV saját `nodeAffinity`-je ehhez nem mindig elég (például `Immediate` kötési módú StorageClass-nál), ezért mindkét helyen meg kell adni. A könyvtárat előre létre kell hozni, a konténer felhasználójának (uid 1000) írhatóan:
 
 ```bash
 sudo mkdir -p /var/lib/microk8s-persistent-volume/energy-monitor
 sudo chown 1000:1000 /var/lib/microk8s-persistent-volume/energy-monitor
 ```
 
-Ha a gép neve más (`microk8s kubectl get nodes`), írd át a `storage.yaml`-ban. Ha a fürtben még nincs `local-storage` StorageClass, vedd fel a `storageclass.yaml`-t a `kustomization.yaml` `resources` listájába.
+Ha a gép neve más (`microk8s kubectl get nodes`), írd át a `storage.yaml`-ban és a `deployment.yaml`-ban is. Ha a fürtben még nincs `local-storage` StorageClass, vedd fel a `storageclass.yaml`-t a `kustomization.yaml` `resources` listájába.
 
 ## 3. Konfiguráció és jelszó
 

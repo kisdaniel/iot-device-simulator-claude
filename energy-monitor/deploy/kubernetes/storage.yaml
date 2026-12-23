@@ -25,7 +25,7 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - raspberrypi4-docker1 # a gép neve: microk8s kubectl get nodes
+                - raspberrypi4-docker1 # a gép neve: microk8s kubectl get nodes (a deployment.yaml-ban is)
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

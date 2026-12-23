@@ -142,7 +142,7 @@ A backend a pillanatképekből számolja az energiát (W × idő → Wh), és ó
 | --- | --- |
 | EN-01 | A mért érték változásától a felületig legfeljebb `publishIntervalMs` + 200 ms telik el (Fronius esetén + a lekérdezési időköz). |
 | EN-02 | Legalább 50 mérő egy ábrán. Ha a fogyasztók nem férnek ki egy sorban, egyenletesen több sorba törnek: a főmérő utáni bal oldali függőleges gerincvezetékről minden sor saját sínt kap (3 fázis nézetben a gerinc is három, egymásba ágyazott vonal). A gerinc és a sínek szakaszain az ott ténylegesen folyó teljesítmény (az alatta, illetve tőle jobbra lévő elemek együttes igénye) látszik. Ha a források sora sem fér ki, az ábra vízszintesen görgethető. |
-| EN-03 | Egy paranccsal indul Dockerben; a backend szolgálja ki a frontendet is (alap port: 3100). A kép amd64-re és arm64-re (Raspberry Pi) is elkészül (`--platform=$BUILDPLATFORM` fordítás, GitHub Actions → GHCR). Kubernetesre kész kustomize-manifestek: géphez kötött helyi kötet (PV + PVC), ConfigMap a konfigurációból, Secret a jelszóhoz, 1 példány `Recreate` stratégiával. |
+| EN-03 | Egy paranccsal indul Dockerben; a backend szolgálja ki a frontendet is (alap port: 3100). A kép amd64-re és arm64-re (Raspberry Pi) is elkészül (`--platform=$BUILDPLATFORM` fordítás, GitHub Actions → GHCR). Kubernetesre kész kustomize-manifestek: géphez kötött helyi kötet (PV + PVC, a Deployment is ugyanahhoz a géphez kötve), ConfigMap a konfigurációból, Secret a jelszóhoz, 1 példány `Recreate` stratégiával. |
 | EN-04 | Új mérőtípus új feldolgozóval vehető fel, a mérleg és a felület módosítása nélkül. |
 | EN-05 | Tesztek: egységtesztek a feldolgozókra (Shelly, Fronius), a konfiguráció ellenőrzésére és a mérlegre; e2e teszt memóriabeli brokerrel és ál-Fronius szerverrel. |
 
