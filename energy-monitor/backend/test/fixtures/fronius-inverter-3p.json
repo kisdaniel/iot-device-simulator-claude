@@ -1,0 +1,21 @@
+{
+  "Body": {
+    "Data": {
+      "IAC_L1": { "Unit": "A", "Value": 0.242196097970009 },
+      "IAC_L2": { "Unit": "A", "Value": 0.248785495758057 },
+      "IAC_L3": { "Unit": "A", "Value": 0.247213840484619 },
+      "UAC_L1": { "Unit": "V", "Value": 235.670944213867 },
+      "UAC_L2": { "Unit": "V", "Value": 241.492706298828 },
+      "UAC_L3": { "Unit": "V", "Value": 235.753982543945 }
+    }
+  },
+  "Head": {
+    "RequestArguments": {
+      "DataCollection": "3PInverterData",
+      "DeviceId": "1",
+      "Scope": "Device"
+    },
+    "Status": { "Code": 0, "Reason": "", "UserMessage": "" },
+    "Timestamp": "2026-12-23T07:21:41+00:00"
+  }
+}
