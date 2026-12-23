@@ -25,6 +25,33 @@ npm run start:energy-frontend                 # 3. terminál: http://localhost:4
 
 A szimulátorral is használható: a szimulátorban felvett Shelly 1PM/2PM eszközök ugyanazokat az üzeneteket küldik, mint a valódiak. A topic-előtagjukat kell beírni a konfigurációba.
 
+## Jelszóvédelem
+
+Opcionális: ha a konfigurációban (vagy környezeti változóban) van jelszó, a felület belépőoldallal indul, és az adatok (REST és WebSocket) csak belépés után érhetők el. A `/api/health` nyitva marad a Kubernetes életjel-ellenőrzéséhez.
+
+```bash
+npm run -s hash-password -w energy-monitor/backend   # bekéri a jelszót, kiírja a hash-t
+```
+
+```yaml
+auth:
+  passwordHash: "scrypt$16384$8$1$...$..."
+  sessionTtlHours: 720     # 30 napig marad belépve
+  sessionSecret: "..."     # openssl rand -hex 32; nélküle újraindításkor újra be kell lépni
+```
+
+| Környezeti változó | Jelentés |
+| --- | --- |
+| `AUTH_PASSWORD_HASH` (`_FILE`) | A jelszó hash-e; felülírja a fájl `auth` részét |
+| `AUTH_PASSWORD` (`_FILE`) | Sima jelszó (nem javasolt; csak ha nincs hash) |
+| `AUTH_SESSION_SECRET` (`_FILE`) | A munkamenet-süti aláírókulcsa (legalább 32 karakter) |
+
+A belépés HttpOnly, SameSite=Strict sütivel történik; HTTPS mögött (`X-Forwarded-Proto: https`) a süti Secure. Ugyanarról az IP-ről 15 percen belül 10 hibás próbálkozás után a belépés átmenetileg tiltva van. A jelszó megváltoztatása minden munkamenetet érvénytelenít.
+
+## Kubernetes
+
+A kész manifestek és a lépésenkénti leírás (kép építése amd64-re és arm64-re, géphez kötött kötet, konfiguráció, jelszó Secretből): [deploy/kubernetes](deploy/kubernetes/README.md). A `.github/workflows/energy-monitor-image.yml` a `main` ág minden változásakor elkészíti a `ghcr.io/<tulajdonos>/energy-monitor` képet.
+
 ## Futtatás
 
 **Dockerrel** (a tároló gyökeréből):
@@ -133,7 +160,10 @@ A felületen az ábra fölötti választóval (Pillanatnyi, Óra, Nap, Hét, Hó
 | `ws://<host>:3100/ws` | Csatlakozáskor azonnal, majd `publishIntervalMs`-enként: `{ "type": "snapshot", "data": EnergySnapshot }` |
 | `GET /api/snapshot` | Ugyanez a pillanatkép REST-en |
 | `GET /api/energy?period=hour\|day\|week\|month\|year` | Az aktuális időszak energiája csomópontonként (Wh): `pos`/`neg` fázisonként, `posSum`/`negSum` mérleg szerint (`EnergySummary`) |
-| `GET /api/health` | `{ "status": "ok", "mqttConnected": true }` |
+| `GET /api/health` | `{ "status": "ok", "mqttConnected": true }` (belépés nélkül is) |
+| `GET /api/auth/status` | `{ "enabled": true, "authenticated": false }` |
+| `POST /api/auth/login` | `{ "password": "…" }` → 204 és munkamenet-süti; hibás jelszónál 401, túl sok próbálkozásnál 429 |
+| `POST /api/auth/logout` | Kijelentkezés (a süti törlése) |
 
 Az `EnergySnapshot` típusát az [energy-monitor/shared](shared/src/index.ts) csomag írja le.
 
