@@ -16,7 +16,18 @@ spec:
       labels:
         app.kubernetes.io/name: energy-monitor
     spec:
-      # A pod a PV nodeAffinity-je miatt magától arra a gépre kerül, ahol az adatkönyvtár van.
+      # A pod arra a gépre kerül, ahol az adatkönyvtár (a PersistentVolume) van. A PV
+      # nodeAffinity-je önmagában nem mindig elég (pl. Immediate kötési módú StorageClass-nál),
+      # ezért itt is meg kell adni ugyanazt a gépet, mint a storage.yaml-ban.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - raspberrypi4-docker1 # ugyanaz, mint a storage.yaml-ban
       # Privát GHCR képhez: microk8s kubectl -n energy-monitor create secret docker-registry ghcr-pull ...
       # imagePullSecrets:
       #   - name: ghcr-pull
