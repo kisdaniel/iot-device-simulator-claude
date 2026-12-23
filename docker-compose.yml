@@ -46,14 +46,12 @@ services:
       dockerfile: energy-monitor/Dockerfile
     profiles: [energy]
     restart: unless-stopped
-    depends_on:
-      mosquitto:
-        condition: service_healthy
     ports:
       - "3100:3100"
     environment:
-      MQTT_URL: mqtt://mosquitto:1883
       ENERGY_CONFIG: /config/energy.yaml
+      # A broker címe az energy.yaml-ból jön (mqtt.url). Ha a compose saját
+      # mosquitto-ját használnád, a fájlba írd: url: mqtt://mosquitto:1883
     volumes:
       - ./energy-monitor/config:/config:ro
 
