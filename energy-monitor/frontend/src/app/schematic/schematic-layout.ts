@@ -1,5 +1,11 @@
 import {
+  batteryNodeId,
   type EnergyNode,
+  type EnergySummary,
+  type EnergyTotals,
+  emptyTotals,
+  HOUSE_NODE_ID,
+  pvNodeId,
   type EnergySnapshot,
   phaseIndex,
   PHASE_IDS,
@@ -54,8 +60,10 @@ export function gridFlowTotals(power: PhaseValues): { import: number; export: nu
   return { import: imported, export: exported };
 }
 
-function gridFlowLines(power: PhaseValues): FlowLine[] {
-  const totals = gridFlowTotals(power);
+function gridFlowLines(
+  totals: { import: number; export: number },
+  fmt: (value: number) => string,
+): FlowLine[] {
   const lines: FlowLine[] = [];
   // A nyíl az ábra irányát követi: a hálózat balra van, a ház jobbra.
   if (totals.import >= 1)
@@ -63,14 +71,14 @@ function gridFlowLines(power: PhaseValues): FlowLine[] {
       direction: 'import',
       icon: 'bi-arrow-right',
       color: COLORS.import,
-      text: `Vételezés ${formatPower(totals.import)}`,
+      text: `Vételezés ${fmt(totals.import)}`,
     });
   if (totals.export >= 1)
     lines.push({
       direction: 'export',
       icon: 'bi-arrow-left',
       color: COLORS.export,
-      text: `Betáplálás ${formatPower(totals.export)}`,
+      text: `Betáplálás ${fmt(totals.export)}`,
     });
   return lines;
 }
@@ -131,6 +139,74 @@ export function formatPower(watts: number, signed = false): string {
   return sign + text.replace('-', '−');
 }
 
+const whFormat = new Intl.NumberFormat('hu-HU', { maximumFractionDigits: 0 });
+
+/** Energia magyar formában: 523 Wh, 12,35 kWh, 1,23 MWh. */
+export function formatEnergy(wh: number, signed = false): string {
+  const sign = signed && wh > 0.5 ? '+' : '';
+  const abs = Math.abs(wh);
+  const text =
+    abs >= 1_000_000
+      ? `${kwFormat.format(wh / 1_000_000)} MWh`
+      : abs >= 1000
+        ? `${kwFormat.format(wh / 1000)} kWh`
+        : `${whFormat.format(Math.round(wh))} Wh`;
+  return sign + text.replace('-', '−');
+}
+
+// --- Összesítő nézet ---------------------------------------------------------
+
+function totalsOf(summary: EnergySummary, id: string): EnergyTotals {
+  return summary.nodes[id] ?? emptyTotals();
+}
+
+function netPhases(t: EnergyTotals): PhaseValues {
+  return [t.pos[0] - t.neg[0], t.pos[1] - t.neg[1], t.pos[2] - t.neg[2]];
+}
+
+/**
+ * Az összesítésből a pillanatképpel azonos szerkezetű nézet, Wh értékekkel
+ * (a nettó energia fázisonként), hogy ugyanaz az elrendezés rajzolja ki.
+ */
+export function energySnapshot(snapshot: EnergySnapshot, summary: EnergySummary): EnergySnapshot {
+  const node = (n: EnergyNode): EnergyNode => {
+    const t = totalsOf(summary, n.id);
+    const power = netPhases(t);
+    return { ...n, power, total: t.posSum - t.negSum, online: n.id in summary.nodes };
+  };
+  const house = totalsOf(summary, HOUSE_NODE_ID);
+  return {
+    ...snapshot,
+    grid: node(snapshot.grid),
+    consumers: snapshot.consumers.map(node),
+    rest: node(snapshot.rest),
+    sources: snapshot.sources.map((source) => {
+      const pv = summary.nodes[pvNodeId(source.id)];
+      const battery = summary.nodes[batteryNodeId(source.id)];
+      return {
+        ...node(source),
+        inverter: source.inverter && {
+          pv: pv ? pv.posSum : source.inverter.pv === null ? null : 0,
+          battery: battery
+            ? battery.posSum - battery.negSum
+            : source.inverter.battery === null
+              ? null
+              : 0,
+          soc: null,
+        },
+      };
+    }),
+    house: { power: netPhases(house), total: house.posSum - house.negSum },
+  };
+}
+
+/** Összesítő nézetben a főmérő vételezése/betáplálása: 3 fázisnál fázisonként, mérlegnél a mérleg szerint. */
+function energyGridFlows(t: EnergyTotals, mode: ViewMode): { import: number; export: number } {
+  return mode === 3
+    ? { import: t.pos[0] + t.pos[1] + t.pos[2], export: t.neg[0] + t.neg[1] + t.neg[2] }
+    : { import: t.posSum, export: t.negSum };
+}
+
 // --- Geometria --------------------------------------------------------------
 
 const BUS_Y = 300;
@@ -173,9 +249,9 @@ function dropOffset(laneCount: number, lane: number): number {
   return laneCount === 1 ? 0 : (lane - 1) * DROP_SPREAD;
 }
 
-function phaseLines(node: EnergyNode, mode: ViewMode): string[] {
+function phaseLines(node: EnergyNode, mode: ViewMode, fmt: (value: number) => string): string[] {
   if (mode === 1 || node.phases === 1) return [];
-  return PHASE_IDS.map((p, i) => `${p}: ${formatPower(node.power[i])}`);
+  return PHASE_IDS.map((p, i) => `${p}: ${fmt(node.power[i])}`);
 }
 
 interface Attachment {
@@ -205,8 +281,17 @@ export function busSegmentFlows(
   return segments;
 }
 
-/** Az ábra teljes elrendezése egy pillanatképből. */
-export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): SchematicLayout {
+/**
+ * Az ábra teljes elrendezése egy pillanatképből. Ha meg van adva az időszak
+ * összesítése, a dobozok és a feliratok az energiát (Wh) mutatják.
+ */
+export function buildLayout(
+  live: EnergySnapshot,
+  mode: ViewMode,
+  energy: EnergySummary | null = null,
+): SchematicLayout {
+  const fmt = energy ? formatEnergy : formatPower;
+  const snapshot = energy ? energySnapshot(live, energy) : live;
   const boxes: Box[] = [];
   const wires: Wire[] = [];
   const junctions: Junction[] = [];
@@ -225,8 +310,11 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
     h: 110,
     icon: 'bi-lightning-charge-fill',
     title: 'Hálózat',
-    value: formatPower(Math.abs(gridTotal)),
-    lines: [Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'],
+    value: fmt(Math.abs(gridTotal)),
+    lines: [
+      (energy ? 'nettó ' : '') +
+        (Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'),
+    ],
     online: grid.online,
     badge: null,
     flows: [],
@@ -240,11 +328,16 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
     h: 110,
     icon: 'bi-speedometer2',
     title: grid.name,
-    value: formatPower(gridTotal, true),
-    lines: phaseLines(grid, mode),
+    value: fmt(gridTotal, true),
+    lines: phaseLines(grid, mode, fmt),
     online: grid.online,
     badge: null,
-    flows: grid.online ? gridFlowLines(grid.power) : [],
+    flows: grid.online
+      ? gridFlowLines(
+          energy ? energyGridFlows(totalsOf(energy, grid.id), mode) : gridFlowTotals(grid.power),
+          fmt,
+        )
+      : [],
   });
   const gridColor = gridTotal >= 0 ? COLORS.import : COLORS.export;
   for (const lane of nodeLanes(grid, mode)) {
@@ -287,7 +380,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         h: TOP_H,
         icon: 'bi-sun-fill',
         title: 'Napelem',
-        value: formatPower(extra!.pv!),
+        value: fmt(extra!.pv!),
         lines: ['DC'],
         online: source.online,
         badge: null,
@@ -315,8 +408,8 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
       h: TOP_H,
       icon: 'bi-cpu',
       title: source.name,
-      value: formatPower(source.total),
-      lines: phaseLines(source, mode).length ? phaseLines(source, mode) : ['AC kimenet'],
+      value: fmt(source.total),
+      lines: phaseLines(source, mode, fmt).length ? phaseLines(source, mode, fmt) : ['AC kimenet'],
       online: source.online,
       badge: source.phases === 1 ? source.phase : null,
       flows: [],
@@ -331,7 +424,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         d: `M${x} ${TOP_Y + TOP_H} V${y}`,
         power: p,
         color: laneColor(mode, lane, COLORS.solar),
-        label: srcLanes.length === 1 ? formatPower(Math.abs(p)) : null,
+        label: srcLanes.length === 1 ? fmt(Math.abs(p)) : null,
         labelX: x + 8,
         labelY: (TOP_Y + TOP_H + BUS_Y) / 2,
       });
@@ -351,11 +444,16 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         h: TOP_H,
         icon: 'bi-battery-half',
         title: 'Akkumulátor',
-        value: formatPower(Math.abs(battery)),
-        lines: [
-          Math.abs(battery) < 1 ? 'készenlét' : battery > 0 ? 'kisütés' : 'töltés',
-          extra!.soc !== null ? `${Math.round(extra!.soc!)} %` : '',
-        ].filter(Boolean),
+        value: fmt(Math.abs(battery)),
+        lines: energy
+          ? [
+              `kisütés ${fmt(totalsOf(energy, batteryNodeId(source.id)).posSum)}`,
+              `töltés ${fmt(totalsOf(energy, batteryNodeId(source.id)).negSum)}`,
+            ]
+          : [
+              Math.abs(battery) < 1 ? 'készenlét' : battery > 0 ? 'kisütés' : 'töltés',
+              extra!.soc !== null ? `${Math.round(extra!.soc!)} %` : '',
+            ].filter(Boolean),
         online: source.online,
         badge: null,
         flows: [],
@@ -393,8 +491,8 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
       h: BOTTOM_H,
       icon: isRest ? 'bi-question-circle' : node.phases === 3 ? 'bi-plug-fill' : 'bi-plug',
       title: node.name,
-      value: formatPower(node.total),
-      lines: phaseLines(node, mode),
+      value: fmt(node.total),
+      lines: phaseLines(node, mode, fmt),
       online: node.online,
       badge: node.phases === 1 ? node.phase : null,
       flows: [],
@@ -408,7 +506,7 @@ export function buildLayout(snapshot: EnergySnapshot, mode: ViewMode): Schematic
         d: `M${x} ${y} V${BOTTOM_Y}`,
         power: p,
         color: laneColor(mode, lane, isRest ? COLORS.bus : COLORS.consumer),
-        label: nl.length === 1 ? formatPower(Math.abs(p)) : null,
+        label: nl.length === 1 ? fmt(Math.abs(p)) : null,
         labelX: x + 8,
         labelY: (BUS_Y + BOTTOM_Y) / 2 + 14,
       });

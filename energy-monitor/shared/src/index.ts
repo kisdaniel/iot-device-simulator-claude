@@ -86,3 +86,45 @@ export function sumPhases(values: PhaseValues): number {
 export function phaseIndex(phase: PhaseId): 0 | 1 | 2 {
   return PHASE_IDS.indexOf(phase) as 0 | 1 | 2;
 }
+
+// --- Energiaösszesítés ------------------------------------------------------
+
+/** Az összesítés időszaka: az aktuális óra, nap, hét (hétfőtől), hónap vagy év. */
+export const ENERGY_PERIODS = ['hour', 'day', 'week', 'month', 'year'] as const;
+export type EnergyPeriod = (typeof ENERGY_PERIODS)[number];
+
+/**
+ * Egy csomópont energiája (Wh) az időszakban.
+ * pos/neg: fázisonként a pozitív és a negatív irányú energia (a teljesítmény
+ * előjele szerint; pl. főmérőnél vételezés/betáplálás, akkunál kisütés/töltés).
+ * posSum/negSum: ugyanez a fázisok pillanatnyi összegéből (energiamérleg).
+ */
+export interface EnergyTotals {
+  pos: PhaseValues;
+  neg: PhaseValues;
+  posSum: number;
+  negSum: number;
+}
+
+export interface EnergySummary {
+  period: EnergyPeriod;
+  /** Az időszak kezdete (ISO). */
+  from: string;
+  /** Az összesítés vége, azaz most (ISO). */
+  to: string;
+  timeZone: string;
+  /** Csomópont-azonosító → energia. Lásd energyNodeIds. */
+  nodes: Record<string, EnergyTotals>;
+}
+
+/** A ház teljes fogyasztásának csomópont-azonosítója az összesítésben (foglalt). */
+export const HOUSE_NODE_ID = 'house';
+
+/** Az inverterhez tartozó napelem és akkumulátor csomópont-azonosítója. */
+export const pvNodeId = (sourceId: string): string => `${sourceId}-pv`;
+export const batteryNodeId = (sourceId: string): string =>
+  `${sourceId}-battery`;
+
+export function emptyTotals(): EnergyTotals {
+  return { pos: [0, 0, 0], neg: [0, 0, 0], posSum: 0, negSum: 0 };
+}

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  HOUSE_NODE_ID,
   type MeterType,
   PHASE_IDS,
   type PhaseCount,
@@ -90,8 +91,20 @@ export interface MqttConfig {
   clientId: string;
 }
 
+export interface EnergyStorageConfig {
+  /** Energiaösszesítés be/ki. */
+  enabled: boolean;
+  /** Mintavétel az integráláshoz (ms). */
+  sampleIntervalMs: number;
+  /** A memóriában gyűjtött értékek adatbázisba írása (ms). */
+  flushIntervalMs: number;
+  /** Az időszakok (nap, hét…) határainak időzónája, pl. Europe/Budapest. */
+  timeZone: string;
+}
+
 export interface EnergyConfig {
   mqtt: MqttConfig;
+  energy: EnergyStorageConfig;
   /** Milyen gyakran megy pillanatkép a WebSocketre (ms). */
   publishIntervalMs: number;
   /** Ennyi idő után számít egy mérő elérhetetlennek, ha nem jött tőle adat (ms). */
@@ -122,6 +135,8 @@ const SHELLY_COMPONENT = /^(switch|pm1|em1):\d+$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** A számolt „nem mért fogyasztás” csomópont foglalt azonosítója. */
 export const REST_NODE_ID = 'rest';
+/** Foglalt azonosítók: a számolt csomópontoké. */
+const RESERVED_IDS = [REST_NODE_ID, HOUSE_NODE_ID];
 
 type Raw = Record<string, unknown>;
 
@@ -230,8 +245,8 @@ function parseMeter(
     r.problems.push(
       `${path}.id: csak betű, szám, kötőjel és aláhúzás lehet (legfeljebb 64 karakter)`,
     );
-  if (id === REST_NODE_ID)
-    r.problems.push(`${path}.id: a "${REST_NODE_ID}" azonosító foglalt`);
+  if (RESERVED_IDS.includes(id))
+    r.problems.push(`${path}.id: a "${id}" azonosító foglalt`);
 
   const type = r.oneOf<MeterType>(
     raw,
@@ -404,8 +419,41 @@ export function parseEnergyConfig(
   if (root.grid === undefined) problems.push('grid: a központi mérő kötelező');
   else grid = parseMeter(r, root.grid, 'grid', 'grid');
 
+  const energyRaw = r.obj(root.energy ?? {}, 'energy') ?? {};
+  const defaultZone =
+    process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const timeZone = r.str(energyRaw, 'timeZone', 'energy', defaultZone);
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+  } catch {
+    problems.push(
+      `energy.timeZone: ismeretlen időzóna: "${timeZone}" (pl. Europe/Budapest)`,
+    );
+  }
+  const energy: EnergyStorageConfig = {
+    enabled: r.bool(energyRaw, 'enabled', 'energy', true),
+    sampleIntervalMs: r.int(
+      energyRaw,
+      'sampleIntervalMs',
+      'energy',
+      1000,
+      100,
+      60_000,
+    ),
+    flushIntervalMs: r.int(
+      energyRaw,
+      'flushIntervalMs',
+      'energy',
+      60_000,
+      1000,
+      3_600_000,
+    ),
+    timeZone,
+  };
+
   const config: EnergyConfig = {
     mqtt,
+    energy,
     publishIntervalMs: r.int(root, 'publishIntervalMs', '', 1000, 100, 60_000),
     staleAfterMs: r.int(root, 'staleAfterMs', '', 30_000, 1000, 3_600_000),
     shellyPollIntervalMs: r.int(

@@ -1,6 +1,6 @@
 # Energiamonitor
 
-Önálló kis alkalmazás, amely élőben mutatja a ház energiafolyamát: mennyit vételez vagy táplál be a hálózatból, mennyit termel a Fronius GEN24 inverter (napelem, akku), és mennyit fogyasztanak a Shelly mérővel mért áramkörök. Egy sematikus vezetékezési ábrán animáció jelzi, merre folyik az energia, energiamérleg (fázisok összege) vagy háromfázisú nézetben. A főmérő külön mutatja a fázisonként összesített vételezést (→) és betáplálást (←).
+Önálló kis alkalmazás, amely élőben mutatja a ház energiafolyamát: mennyit vételez vagy táplál be a hálózatból, mennyit termel a Fronius GEN24 inverter (napelem, akku), és mennyit fogyasztanak a Shelly mérővel mért áramkörök. Egy sematikus vezetékezési ábrán animáció jelzi, merre folyik az energia, energiamérleg (fázisok összege) vagy háromfázisú nézetben. A főmérő külön mutatja a fázisonként összesített vételezést (→) és betáplálást (←). Az energia óránként SQLite-ba kerül, és időszakonként (óra, nap, hét, hónap, év) is megjeleníthető.
 
 A követelményeket a [specifikáció](../docs/energiamonitor-specifikacio.md) írja le.
 
@@ -52,6 +52,10 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | `publishIntervalMs` | `1000` | Ennyi ms-onként megy pillanatkép a WebSocketre |
 | `staleAfterMs` | `30000` | Ennyi ms adat nélkül a mérő elérhetetlen, és 0 W-tal számít |
 | `shellyPollIntervalMs` | `15000` | `Shelly.GetStatus` lekérdezés MQTT RPC-n; `0` = csak az eszköz saját üzenetei |
+| `energy.enabled` | `true` | Energiaösszesítés be/ki |
+| `energy.sampleIntervalMs` | `1000` | Mintavétel az integráláshoz (ms) |
+| `energy.flushIntervalMs` | `60000` | Adatbázisba írás (ms); leálláskor is ír |
+| `energy.timeZone` | `TZ` / rendszer | A nap, hét (hétfőtől), hónap, év határainak időzónája |
 | `grid` | kötelező | A központi mérő (pontosan egy) |
 | `sources` | `[]` | Áramforrások (egyelőre csak Fronius GEN24) |
 | `consumers` | `[]` | Mért fogyasztók |
@@ -75,6 +79,7 @@ A Shelly 2PM két kimenete két külön fogyasztóként vehető fel ugyanazzal a
 | `PORT` | `3100` | HTTP és WebSocket port |
 | `ENERGY_CONFIG` | `./config/energy.yaml` | A konfigurációs fájl útvonala |
 | `MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_PASSWORD_FILE`, `MQTT_CLIENT_ID` | – | Felülírják a fájl `mqtt` beállításait |
+| `DATA_DIR` | `./data` | Az energiaadatbázis (`energy.sqlite`) könyvtára; Dockerben `/data` kötet |
 | `PUBLIC_DIR` | `./public` | A frontend buildje (éles futáskor a backend szolgálja ki) |
 | `LOG_LEVEL` | `info` | `error`, `warn`, `info` vagy `debug` |
 
@@ -86,6 +91,16 @@ Minden érték watt, fázisonként.
 - **Inverter:** + = termelés (AC). **Akku:** + = kisütés, − = töltés.
 - **Fogyasztó:** + = fogyasztás.
 - **Ház** = hálózat + inverter; **egyéb (nem mért)** = max(0, ház − mért fogyasztók).
+
+## Energiaösszesítés
+
+A backend a pillanatképekből számolja az energiát (W × idő), és óránként, csomópontonként tárolja SQLite-ban:
+
+- **Főmérő:** fázisonként a vételezés és a betáplálás, valamint az energiamérleg szerinti (a fázisok pillanatnyi összegéből számolt) vételezés és betáplálás.
+- **Fogyasztók, ház, egyéb:** fázisonként és összesen a fogyasztás.
+- **Inverter:** AC termelés; **napelem:** DC termelés; **akku:** kisütés és töltés.
+
+Az elérhetetlen mérő nem számít, és a 10 s-nál hosszabb kiesést (pl. leállás) sem integrálja. A felületen az ábra fölötti választóval (Pillanatnyi, Óra, Nap, Hét, Hónap, Év) az aktuális időszak összesítése jelenik meg minden elemnél, Wh-ban, illetve kWh-ban. A főmérő energiamérleg nézetben a mérleg szerinti, 3 fázis nézetben a fázisonkénti vételezést és betáplálást mutatja.
 
 ## Adatforrások
 
@@ -107,6 +122,7 @@ Minden érték watt, fázisonként.
 | --- | --- |
 | `ws://<host>:3100/ws` | Csatlakozáskor azonnal, majd `publishIntervalMs`-enként: `{ "type": "snapshot", "data": EnergySnapshot }` |
 | `GET /api/snapshot` | Ugyanez a pillanatkép REST-en |
+| `GET /api/energy?period=hour\|day\|week\|month\|year` | Az aktuális időszak energiája csomópontonként (Wh): `pos`/`neg` fázisonként, `posSum`/`negSum` mérleg szerint (`EnergySummary`) |
 | `GET /api/health` | `{ "status": "ok", "mqttConnected": true }` |
 
 Az `EnergySnapshot` típusát az [energy-monitor/shared](shared/src/index.ts) csomag írja le.

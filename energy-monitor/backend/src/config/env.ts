@@ -8,6 +8,8 @@ export interface AppEnv {
   /** A mérők konfigurációs fájlja (YAML vagy JSON). */
   configFile: string;
   logLevel: LogLevel;
+  /** Az adatbázis könyvtára; ":memory:" = memóriabeli (tesztekhez). */
+  dataDir: string;
   /** A konfigurációs fájl MQTT-beállításait felülíró értékek. */
   mqttOverride: Partial<MqttConfig>;
 }
@@ -68,6 +70,7 @@ export function loadEnv(env: Env = process.env): AppEnv {
   return {
     port,
     configFile: env.ENERGY_CONFIG || './config/energy.yaml',
+    dataDir: env.DATA_DIR || './data',
     logLevel,
     mqttOverride,
   };

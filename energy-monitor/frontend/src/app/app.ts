@@ -1,17 +1,54 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ENERGY_PERIODS, type EnergyPeriod } from '@energy-monitor/shared';
+import { EnergyApi } from './core/energy-api';
 import { EnergySocket } from './core/energy-socket';
 import { Schematic } from './schematic/schematic';
-import { formatPower, type ViewMode } from './schematic/schematic-layout';
+import {
+  energySnapshot,
+  formatEnergy,
+  formatPower,
+  type ViewMode,
+} from './schematic/schematic-layout';
 
 const MODE_KEY = 'energy-monitor.viewMode';
+const PERIOD_KEY = 'energy-monitor.period';
 
-function storedMode(): ViewMode {
+/** A választó: élő teljesítmény vagy az aktuális időszak energiája. */
+export type DisplayPeriod = 'live' | EnergyPeriod;
+
+export const PERIOD_OPTIONS: { value: DisplayPeriod; label: string; scope: string }[] = [
+  { value: 'live', label: 'Pillanatnyi', scope: 'most' },
+  { value: 'hour', label: 'Óra', scope: 'ebben az órában' },
+  { value: 'day', label: 'Nap', scope: 'ma' },
+  { value: 'week', label: 'Hét', scope: 'ezen a héten' },
+  { value: 'month', label: 'Hónap', scope: 'ebben a hónapban' },
+  { value: 'year', label: 'Év', scope: 'idén' },
+];
+
+function stored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
-    return localStorage.getItem(MODE_KEY) === '3' ? 3 : 1;
+    const value = localStorage.getItem(key);
+    return (allowed as readonly string[]).includes(value ?? '') ? (value as T) : fallback;
   } catch {
-    return 1;
+    return fallback;
   }
 }
+
+function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // a választás csak erre a munkamenetre marad meg
+  }
+}
+
+const sinceFormat = new Intl.DateTimeFormat('hu-HU', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
 
 @Component({
   selector: 'app-root',
@@ -22,32 +59,64 @@ function storedMode(): ViewMode {
 })
 export class App {
   protected readonly socket = inject(EnergySocket);
-  protected readonly mode = signal<ViewMode>(storedMode());
-  protected readonly format = formatPower;
+  protected readonly energyApi = inject(EnergyApi);
+  protected readonly mode = signal<ViewMode>(stored(MODE_KEY, ['1', '3'], '1') === '3' ? 3 : 1);
+  protected readonly period = signal<DisplayPeriod>(
+    stored<DisplayPeriod>(PERIOD_KEY, ['live', ...ENERGY_PERIODS], 'live'),
+  );
+  protected readonly periods = PERIOD_OPTIONS;
   protected readonly Math = Math;
 
+  constructor() {
+    this.energyApi.select(this.period() === 'live' ? null : (this.period() as EnergyPeriod));
+  }
+
+  protected readonly isLive = computed(() => this.period() === 'live');
+  protected readonly scope = computed(
+    () => PERIOD_OPTIONS.find((p) => p.value === this.period())?.scope ?? '',
+  );
+  /** Az ábrának átadott összesítés; élő nézetben null. */
+  protected readonly energy = computed(() => (this.isLive() ? null : this.energyApi.summary()));
+  protected readonly format = computed(() => (this.isLive() ? formatPower : formatEnergy));
+  protected readonly since = computed(() => {
+    const summary = this.energy();
+    return summary ? sinceFormat.format(new Date(summary.from)) : null;
+  });
+
   protected readonly summary = computed(() => {
-    const s = this.socket.snapshot();
-    if (!s) return null;
-    const production = s.sources.reduce((sum, src) => sum + src.total, 0);
-    const pv = s.sources.reduce((sum, src) => sum + (src.inverter?.pv ?? 0), 0);
+    const live = this.socket.snapshot();
+    if (!live) return null;
+    const energy = this.energy();
+    if (!this.isLive() && !energy) return null;
+    const s = energy ? energySnapshot(live, energy) : live;
+    const grid = energy?.nodes[live.grid.id];
+    // Ugyanaz, mint a főmérőnél: energiamérleg nézetben a mérleg, 3 fázisnál a fázisok szerint.
+    const threePhase = this.mode() === 3;
+    const sum = (v: number[]) => v[0] + v[1] + v[2];
     return {
       grid: s.grid.total,
-      production,
-      pv,
+      /** Összesítő nézetben a vételezés és a betáplálás (a nézet szerint). */
+      gridImport: grid ? (threePhase ? sum(grid.pos) : grid.posSum) : null,
+      gridExport: grid ? (threePhase ? sum(grid.neg) : grid.negSum) : null,
+      production: s.sources.reduce((sum, src) => sum + src.total, 0),
+      pv: s.sources.reduce((sum, src) => sum + (src.inverter?.pv ?? 0), 0),
       house: s.house.total,
       rest: s.rest.total,
       measured: s.consumers.reduce((sum, c) => sum + c.total, 0),
-      offline: [s.grid, ...s.sources, ...s.consumers].filter((n) => !n.online).map((n) => n.name),
+      offline: energy
+        ? []
+        : [s.grid, ...s.sources, ...s.consumers].filter((n) => !n.online).map((n) => n.name),
     };
   });
 
   protected setMode(mode: ViewMode): void {
     this.mode.set(mode);
-    try {
-      localStorage.setItem(MODE_KEY, String(mode));
-    } catch {
-      // a választás csak erre a munkamenetre marad meg
-    }
+    store(MODE_KEY, String(mode));
+  }
+
+  protected setPeriod(period: DisplayPeriod): void {
+    this.period.set(period);
+    store(PERIOD_KEY, period);
+    this.energyApi.select(period === 'live' ? null : period);
   }
 }
