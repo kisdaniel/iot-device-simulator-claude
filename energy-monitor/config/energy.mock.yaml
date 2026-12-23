@@ -1,0 +1,82 @@
+# Energiamonitor – konfiguráció a fejlesztői mockhoz (npm run mock -w energy-monitor/backend).
+# A mock ugyanezt a fájlt olvassa, és az itt felvett összes mérőt szimulálja.
+# Az ál-Fronius a localhost:8081 címen, a broker a localhost:1883 címen fut.
+# Előjelek: hálózat + = vételezés, − = betáplálás; forrás + = termelés; fogyasztó + = fogyasztás.
+# Ha egy mérő fordítva mér (pl. fordítva felszerelt áramváltó), írd mellé: invert: true
+
+mqtt:
+  url: mqtt://localhost:1883 # felülírható: MQTT_URL
+  # username: energy
+  # password: titok          # felülírható: MQTT_PASSWORD vagy MQTT_PASSWORD_FILE
+  clientId: energy-monitor
+
+publishIntervalMs: 1000      # ennyi ms-onként megy pillanatkép a WebSocketre
+staleAfterMs: 30000          # ennyi ms adat nélkül a mérő elérhetetlen (0 W-tal számol)
+shellyPollIntervalMs: 15000  # Shelly.GetStatus MQTT RPC-n; 0 = csak az eszköz saját üzenetei
+
+# Központi mérő (a betáplálási ponton). Típusok:
+#   fronius-meter    – Fronius Smart Meter az inverteren át (REST, Solar API)
+#   shelly-3em-gen3  – Shelly 3EM-63T Gen3 (MQTT)
+#   shelly-gen2      – egyfázisú Shelly mérő, pl. Pro EM (component: em1:0)
+grid:
+  id: main
+  name: Főmérő
+  type: fronius-meter
+  phases: 3
+  host: http://localhost:8081  # az inverter címe
+  deviceId: 0                # a Smart Meter azonosítója a Solar API-ban
+  pollIntervalMs: 2000       # a mérő lekérdezése (GetMeterRealtimeData) ennyi ms-onként
+  timeoutMs: 1500            # egy HTTP kérés időkorlátja
+
+# grid:                      # ugyanez Shelly 3EM-63T Gen3-mal
+#   id: main
+#   name: Főmérő
+#   type: shelly-3em-gen3
+#   phases: 3
+#   topicPrefix: shelly3em63g3-a0b1c2d3e4f5
+#   profile: triphase        # monophase esetén em1:0..2 = L1..L3
+
+# Áramforrások (termelés).
+sources:
+  - id: inverter
+    name: Fronius Symo GEN24
+    type: fronius-gen24
+    phases: 3
+    host: http://localhost:8081
+    deviceId: 1              # az inverter azonosítója a Solar API-ban
+    pollIntervalMs: 2000     # teljesítmény és akku (GetPowerFlowRealtimeData) ennyi ms-onként
+    timeoutMs: 1500          # egy HTTP kérés időkorlátja
+    phaseWeightsIntervalMs: 20000  # fázisarány (3PInverterData) ennyi ms-onként; 0 = egyenlő elosztás
+
+# Fogyasztók. Egyfázisú mérőnél a phase mondja meg, melyik fázisra csatlakozik a kör.
+# shelly-gen2 component: switch:N (1PM, 2PM, Plus Plug), pm1:N (PM Mini), em1:N (Pro EM, EM Gen3)
+consumers:
+  - id: boiler
+    name: Bojler
+    type: shelly-gen2
+    phases: 1
+    phase: L1
+    topicPrefix: shelly1pmg3-a8032abe54dc
+    component: switch:0
+
+  - id: living-light
+    name: Nappali világítás
+    type: shelly-gen2
+    phases: 1
+    phase: L2
+    topicPrefix: shelly2pmg4-a8032abe54dd
+    component: switch:0
+
+  - id: living-tv
+    name: Nappali TV
+    type: shelly-gen2
+    phases: 1
+    phase: L2
+    topicPrefix: shelly2pmg4-a8032abe54dd
+    component: switch:1
+
+  - id: heatpump
+    name: Hőszivattyú
+    type: shelly-3em-gen3
+    phases: 3
+    topicPrefix: shelly3em63g3-a0b1c2d3e4f6
