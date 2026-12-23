@@ -10,7 +10,11 @@ import {
 } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { EnergySnapshot, EnergyWsMessage } from '@energy-monitor/shared';
+import type {
+  EnergySnapshot,
+  EnergySummary,
+  EnergyWsMessage,
+} from '@energy-monitor/shared';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Aedes } from 'aedes';
@@ -18,6 +22,7 @@ import { connect, type MqttClient } from 'mqtt';
 import { WebSocket } from 'ws';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
+import { EnergyHistoryService } from '../src/history/energy-history.service.js';
 
 const fixture = (name: string) =>
   readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8');
@@ -86,6 +91,7 @@ consumers:
 `,
     );
     process.env.ENERGY_CONFIG = configFile;
+    process.env.DATA_DIR = ':memory:';
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -180,5 +186,27 @@ consumers:
       'hp',
       'plug',
     ]);
+  });
+  it('az energiát óránként gyűjti, és időszakonként lekérdezhető', async () => {
+    const history = app.get(EnergyHistoryService);
+    const t = Date.now();
+    history.sample(t);
+    history.sample(t + 9000);
+    history.flush(); // egy része már az adatbázisból jön
+    history.sample(t + 18000);
+    const summary = (await (
+      await fetch(`${baseUrl}/api/energy?period=day`)
+    ).json()) as EnergySummary;
+    expect(summary.period).toBe('day');
+    expect(Date.parse(summary.from)).toBeLessThanOrEqual(t);
+    // Főmérő: L1/L2 vételezés, L3 betáplálás (a valódi Fronius válasz szerint).
+    expect(summary.nodes.main.pos[0]).toBeGreaterThan(0);
+    expect(summary.nodes.main.neg[2]).toBeGreaterThan(0);
+    expect(summary.nodes['inverter-pv'].posSum).toBeGreaterThan(0);
+    expect(summary.nodes['inverter-battery'].negSum).toBeGreaterThan(0);
+    expect(summary.nodes.boiler.posSum).toBeGreaterThan(0);
+
+    const bad = await fetch(`${baseUrl}/api/energy?period=decade`);
+    expect(bad.status).toBe(400);
   });
 });

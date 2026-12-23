@@ -50,11 +50,14 @@ services:
       - "3100:3100"
     environment:
       ENERGY_CONFIG: /config/energy.yaml
+      DATA_DIR: /data
       # A broker címe az energy.yaml-ból jön (mqtt.url). Ha a compose saját
       # mosquitto-ját használnád, a fájlba írd: url: mqtt://mosquitto:1883
     volumes:
       - ./energy-monitor/config:/config:ro
+      - energy-data:/data          # óránkénti energiaösszesítés (SQLite)
 
 volumes:
   mosquitto-data:
+  energy-data:
   simulator-data:

@@ -21,7 +21,7 @@ A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyana
 
 **Nem része**
 
-- Előzmények tárolása, grafikonok időben, energiaszámlálók (kWh). Csak pillanatnyi teljesítmény (W) van.
+- Idősoros grafikonok (görbék). Az energia óránként összesítve tárolódik, és időszakonként (óra, nap, hét, hónap, év) jeleníthető meg.
 - Vezérlés (kapcsolás, inverterbeállítás).
 - Más gyártók mérői.
 - Felhasználókezelés: a felület csak megbízható hálózatra való.
@@ -95,6 +95,32 @@ Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külö
 | E-12 | A fejlécben összesítő látszik: hálózat (vételezés/betáplálás), termelés, ház fogyasztása, nem mért fogyasztás, valamint a backend és az MQTT kapcsolat állapota. A WebSocket megszakadása után a frontend magától újracsatlakozik. |
 | E-13 | Fejlesztéshez egy mock szkript indítható, amely beépített MQTT brokert és ál-Fronius REST szervert futtat változó értékekkel, így az egész valódi eszköz nélkül kipróbálható. |
 
+## Energiaösszesítés
+
+A backend a pillanatképekből számolja az energiát (W × idő → Wh), és óránkénti bontásban, helyi SQLite adatbázisban tárolja. A mérők saját energiaszámlálóit nem használja, mert a fázisonkénti betáplálást és vételezést, valamint az energiamérleget csak így lehet egységesen előállítani.
+
+**Mit tárol (óránként, Wh-ban):**
+
+| Csomópont | Tárolt értékek |
+| --- | --- |
+| Főmérő | fázisonként a vételezés és a betáplálás; energiamérleg szerint (a fázisok pillanatnyi összegéből) a vételezés és a betáplálás |
+| Fogyasztók | fázisonként és összesen a fogyasztás |
+| Inverter | fázisonként és összesen az AC termelés (és az esetleges fogyasztás) |
+| Napelem | termelés (DC) |
+| Akkumulátor | kisütés és töltés |
+| Ház, egyéb (nem mért) | fázisonként és összesen a fogyasztás (számolt) |
+
+**Számítás.** `sampleIntervalMs`-enként (alap: 1 s) a pillanatkép teljesítményét szorozza az eltelt idővel. Csak az elérhető (`online`) mérő számít. Ha két minta között `sampleIntervalMs` tízszeresénél (legalább 10 s-nál) több idő telt el (pl. a backend állt), azt az időt kihagyja. A ház és az egyéb rész csak akkor számít, ha a főmérő és minden forrás elérhető. A memóriában gyűjtött értékek `flushIntervalMs`-enként (alap: 60 s) és leálláskor kerülnek az adatbázisba; a lekérdezés a még ki nem írt értékeket is tartalmazza.
+
+**Időszakok.** Az aktuális óra, nap, hét (hétfőtől), hónap és év, az időszak elejétől mostanáig, a beállított időzónában (alap: a `TZ` változó, ennek hiányában a rendszeré). Az órák UTC-ben tárolódnak; ez egész órás eltérésű időzónákban (pl. Europe/Budapest) pontos.
+
+| Az. | Követelmény |
+| --- | --- |
+| E-14 | A backend óránként, csomópontonként (és ahol értelmes, fázisonként) tárolja az energiát a fenti táblázat szerint, helyi SQLite adatbázisban (`DATA_DIR`, alap: `./data`). |
+| E-15 | `GET /api/energy?period=hour\|day\|week\|month\|year` az aktuális időszak összesítését adja csomópontonként. |
+| E-16 | A frontend az ábra fölött választót mutat: Pillanatnyi, Óra, Nap, Hét, Hónap, Év. A Pillanatnyi a mostani élő nézet. A többinél minden doboz, vezetékfelirat és összesítő kártya a kiválasztott időszak energiáját mutatja (Wh, kWh), animáció nélkül, 10 s-onként frissítve. |
+| E-17 | Összesítő nézetben a főmérő energiamérleg nézetben az energiamérleg szerinti, 3 fázis nézetben a fázisonkénti vételezés- és betáplálás-összeget mutatja, nyíllal. Az akkumulátornál a töltés és a kisütés külön látszik. |
+
 ## Nem funkcionális követelmények
 
 | Az. | Követelmény |
@@ -154,6 +180,7 @@ consumers:
 - **Hely.** Ebben a tárolóban, az `energy-monitor/` mappában (`shared`, `backend`, `frontend` workspace-ek, saját Docker-kép). A commitok hatóköre: `energy`.
 - **Fronius minta.** A Smart Meter és a `3PInverterData` válasza valódi eszközről ellenőrizve. A `GetPowerFlowRealtimeData` a dokumentáció szerint feldolgozva; egy valódi válasz még jól jönne az ellenőrzéshez.
 - **Akkumulátor.** Ha az inverter jelent akkuadatot (`P_Akku`, `SOC`), külön csomópontként jelenik meg az inverter mellett, töltés/kisütés iránnyal és töltöttséggel.
+- **Energiatárolás.** SQLite (`better-sqlite3`, mint a szimulátorban); InfluxDB később, ha kell.
 - **Shelly Gen1.** 2026-12-23: felvéve `shelly-gen1` típusként (relé és emeter).
 - **Áramforrások.** Egyelőre csak Fronius GEN24 inverter vehető fel forrásként; más forrás (pl. Shelly-vel mért erkélyes napelem) később.
 - **Negatív „egyéb”.** Fázisonként 0-ra vágjuk.

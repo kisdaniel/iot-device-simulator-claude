@@ -18,7 +18,7 @@ RUN npm run build -w energy-monitor/shared \
     && npm run build -w energy-monitor/backend \
     && npm run build -w energy-monitor/frontend
 
-# --- 2. lépcső: éles függőségek ------------------------------------------
+# --- 2. lépcső: éles függőségek (a better-sqlite3 natív moduljával) --------
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -28,7 +28,7 @@ COPY frontend/package.json frontend/
 COPY energy-monitor/shared/package.json energy-monitor/shared/
 COPY energy-monitor/backend/package.json energy-monitor/backend/
 COPY energy-monitor/frontend/package.json energy-monitor/frontend/
-RUN npm ci --omit=dev --ignore-scripts --workspace energy-monitor/backend --workspace energy-monitor/shared \
+RUN npm ci --omit=dev --workspace energy-monitor/backend --workspace energy-monitor/shared \
     && mkdir -p energy-monitor/backend/node_modules
 
 # --- 3. lépcső: futási kép -------------------------------------------------
@@ -36,6 +36,7 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
     PORT=3100 \
     ENERGY_CONFIG=/config/energy.yaml \
+    DATA_DIR=/data \
     PUBLIC_DIR=/app/public
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
@@ -45,6 +46,8 @@ COPY --from=build /app/energy-monitor/shared/dist energy-monitor/shared/dist
 COPY --from=build /app/energy-monitor/backend/package.json energy-monitor/backend/package.json
 COPY --from=build /app/energy-monitor/backend/dist energy-monitor/backend/dist
 COPY --from=build /app/energy-monitor/frontend/dist/energy-monitor/browser public
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 USER node
 EXPOSE 3100
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \

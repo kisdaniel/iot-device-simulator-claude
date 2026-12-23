@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import type { EnergySnapshot } from '@energy-monitor/shared';
+import type { EnergySnapshot, EnergySummary } from '@energy-monitor/shared';
 import { type Box, buildLayout, flowDuration, type ViewMode, type Wire } from './schematic-layout';
 
 /** Sematikus vezetékezési ábra animált energiafolyammal. */
@@ -12,10 +12,15 @@ import { type Box, buildLayout, flowDuration, type ViewMode, type Wire } from '.
 export class Schematic {
   readonly snapshot = input.required<EnergySnapshot>();
   readonly mode = input<ViewMode>(1);
+  /** Ha meg van adva, az időszak energiáját mutatja (animáció nélkül). */
+  readonly energy = input<EnergySummary | null>(null);
 
-  protected readonly layout = computed(() => buildLayout(this.snapshot(), this.mode()));
+  protected readonly layout = computed(() =>
+    buildLayout(this.snapshot(), this.mode(), this.energy()),
+  );
 
   protected flowStyle(wire: Wire): Record<string, string> | null {
+    if (this.energy()) return null;
     const duration = flowDuration(wire.power);
     if (duration === null) return null;
     return {

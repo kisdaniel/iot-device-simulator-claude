@@ -2,6 +2,7 @@
 <div class="schematic-scroll">
   <svg
     class="schematic"
+    [class.static]="energy() !== null"
     [attr.viewBox]="'0 0 ' + l.width + ' ' + l.height"
     [attr.width]="l.width"
     [attr.height]="l.height"

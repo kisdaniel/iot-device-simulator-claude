@@ -14,6 +14,13 @@ publishIntervalMs: 1000      # ennyi ms-onként megy pillanatkép a WebSocketre
 staleAfterMs: 30000          # ennyi ms adat nélkül a mérő elérhetetlen (0 W-tal számol)
 shellyPollIntervalMs: 15000  # Shelly.GetStatus MQTT RPC-n; 0 = csak az eszköz saját üzenetei
 
+# Energiaösszesítés: óránként, SQLite-ban (DATA_DIR/energy.sqlite; alap DATA_DIR: ./data)
+energy:
+  enabled: true
+  sampleIntervalMs: 1000     # mintavétel az integráláshoz
+  flushIntervalMs: 60000     # adatbázisba írás (leálláskor is)
+  timeZone: Europe/Budapest  # a nap/hét/hónap/év határai; alap: TZ változó vagy a rendszeré
+
 # Központi mérő (a betáplálási ponton). Típusok:
 #   fronius-meter    – Fronius Smart Meter az inverteren át (REST, Solar API)
 #   shelly-3em-gen3  – Shelly 3EM-63T Gen3 (MQTT)

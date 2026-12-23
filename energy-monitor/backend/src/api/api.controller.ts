@@ -1,10 +1,25 @@
-import type { EnergySnapshot } from '@energy-monitor/shared';
-import { Controller, Get } from '@nestjs/common';
+import {
+  ENERGY_PERIODS,
+  type EnergyPeriod,
+  type EnergySnapshot,
+  type EnergySummary,
+} from '@energy-monitor/shared';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  NotFoundException,
+  Query,
+} from '@nestjs/common';
 import { EnergyState } from '../energy/energy-state.service.js';
+import { EnergyHistoryService } from '../history/energy-history.service.js';
 
 @Controller()
 export class ApiController {
-  constructor(private readonly state: EnergyState) {}
+  constructor(
+    private readonly state: EnergyState,
+    private readonly history: EnergyHistoryService,
+  ) {}
 
   @Get('health')
   health(): { status: 'ok'; mqttConnected: boolean } {
@@ -15,5 +30,19 @@ export class ApiController {
   @Get('snapshot')
   snapshot(): EnergySnapshot {
     return this.state.snapshot();
+  }
+
+  /** Az aktuális időszak (óra, nap, hét, hónap, év) energiája csomópontonként (Wh). */
+  @Get('energy')
+  energy(@Query('period') period = 'day'): EnergySummary {
+    if (!this.history.enabled)
+      throw new NotFoundException(
+        'Az energiaösszesítés ki van kapcsolva (energy.enabled: false)',
+      );
+    if (!(ENERGY_PERIODS as readonly string[]).includes(period))
+      throw new BadRequestException(
+        `period: lehetséges értékek: ${ENERGY_PERIODS.join(', ')}`,
+      );
+    return this.history.summary(period as EnergyPeriod);
   }
 }
