@@ -12,7 +12,8 @@ RUN npm ci --ignore-scripts
 COPY shared shared
 COPY backend backend
 COPY frontend frontend
-RUN npm run build
+# Csak a szimulátor csomagjai; az energiamonitornak saját képe van (energy-monitor/Dockerfile).
+RUN npm run build -w shared && npm run build -w backend && npm run build -w frontend
 
 # --- 2. lépcső: éles függőségek (a better-sqlite3 natív moduljával) --------
 FROM node:22-bookworm-slim AS deps
