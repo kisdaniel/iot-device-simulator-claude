@@ -1,0 +1,416 @@
+import { readFileSync } from 'node:fs';
+import {
+  type MeterType,
+  PHASE_IDS,
+  type PhaseCount,
+  type PhaseId,
+} from '@energy-monitor/shared';
+import { parse as parseYaml } from 'yaml';
+
+export type MeterRole = 'grid' | 'source' | 'consumer';
+
+interface MeterBase {
+  id: string;
+  name: string;
+  phases: PhaseCount;
+  /** Egyfázisú mérőnél a fázis; háromfázisúnál null. */
+  phase: PhaseId | null;
+  /** Az előjel megfordítása (pl. fordítva felszerelt áramváltó). */
+  invert: boolean;
+}
+
+/** Shelly Gen2/Gen3/Gen4 egycsatornás mérés: switch:N, pm1:N vagy em1:N komponens. */
+export interface ShellyGen2MeterConfig extends MeterBase {
+  type: 'shelly-gen2';
+  topicPrefix: string;
+  component: string;
+}
+
+/** Shelly 3EM-63T Gen3: háromfázisú (em:0) vagy monofázisú profil (em1:0..2). */
+export interface Shelly3emMeterConfig extends MeterBase {
+  type: 'shelly-3em-gen3';
+  topicPrefix: string;
+  profile: 'triphase' | 'monophase';
+}
+
+interface FroniusBase extends MeterBase {
+  /** Az inverter címe, pl. http://192.168.1.50 */
+  host: string;
+  deviceId: number;
+  pollIntervalMs: number;
+  timeoutMs: number;
+}
+
+/** A Fronius inverterhez kötött Fronius Smart Meter, a Solar API-n át olvasva. */
+export interface FroniusMeterConfig extends FroniusBase {
+  type: 'fronius-meter';
+}
+
+/** Fronius Symo/Primo GEN24 inverter mint áramforrás, a Solar API-n át olvasva. */
+export interface FroniusGen24Config extends FroniusBase {
+  type: 'fronius-gen24';
+  /**
+   * A fázisonkénti arány (3PInverterData) lekérdezésének időköze (ms);
+   * 0 = nincs lekérdezés, a teljesítmény egyenlően oszlik el a fázisok között.
+   */
+  phaseWeightsIntervalMs: number;
+}
+
+export type MeterConfig =
+  | ShellyGen2MeterConfig
+  | Shelly3emMeterConfig
+  | FroniusMeterConfig
+  | FroniusGen24Config;
+
+export type ShellyMeterConfig = ShellyGen2MeterConfig | Shelly3emMeterConfig;
+export type FroniusConfig = FroniusMeterConfig | FroniusGen24Config;
+
+export interface MqttConfig {
+  url: string;
+  username: string | null;
+  password: string | null;
+  clientId: string;
+}
+
+export interface EnergyConfig {
+  mqtt: MqttConfig;
+  /** Milyen gyakran megy pillanatkép a WebSocketre (ms). */
+  publishIntervalMs: number;
+  /** Ennyi idő után számít egy mérő elérhetetlennek, ha nem jött tőle adat (ms). */
+  staleAfterMs: number;
+  /** Shelly.GetStatus lekérdezés MQTT RPC-n ilyen időközönként (ms); 0 = kikapcsolva. */
+  shellyPollIntervalMs: number;
+  grid: MeterConfig;
+  sources: MeterConfig[];
+  consumers: MeterConfig[];
+}
+
+export class ConfigValidationError extends Error {
+  constructor(
+    readonly file: string,
+    readonly problems: string[],
+  ) {
+    super(`Hibás konfiguráció (${file}):\n- ${problems.join('\n- ')}`);
+  }
+}
+
+const ALLOWED_TYPES: Record<MeterRole, readonly MeterType[]> = {
+  grid: ['shelly-gen2', 'shelly-3em-gen3', 'fronius-meter'],
+  source: ['fronius-gen24'],
+  consumer: ['shelly-gen2', 'shelly-3em-gen3'],
+};
+
+const SHELLY_COMPONENT = /^(switch|pm1|em1):\d+$/;
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** A számolt „nem mért fogyasztás” csomópont foglalt azonosítója. */
+export const REST_NODE_ID = 'rest';
+
+type Raw = Record<string, unknown>;
+
+class Reader {
+  constructor(readonly problems: string[]) {}
+
+  obj(value: unknown, path: string): Raw | null {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return value as Raw;
+    this.problems.push(`${path}: objektum kell`);
+    return null;
+  }
+
+  str(raw: Raw, key: string, path: string, fallback?: string): string {
+    const value = raw[key];
+    if (value === undefined || value === null || value === '') {
+      if (fallback !== undefined) return fallback;
+      this.problems.push(`${path}.${key}: kötelező szöveg`);
+      return '';
+    }
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      this.problems.push(`${path}.${key}: szöveg kell`);
+      return fallback ?? '';
+    }
+    return String(value).trim();
+  }
+
+  optStr(raw: Raw, key: string, path: string): string | null {
+    const value = raw[key];
+    if (value === undefined || value === null || value === '') return null;
+    return this.str(raw, key, path);
+  }
+
+  int(
+    raw: Raw,
+    key: string,
+    path: string,
+    fallback: number,
+    min: number,
+    max: number,
+  ): number {
+    const value = raw[key];
+    if (value === undefined || value === null) return fallback;
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < min ||
+      value > max
+    ) {
+      this.problems.push(
+        `${path}.${key}: ${min} és ${max} közötti egész szám kell, ez érkezett: ${JSON.stringify(value)}`,
+      );
+      return fallback;
+    }
+    return value;
+  }
+
+  bool(raw: Raw, key: string, path: string, fallback: boolean): boolean {
+    const value = raw[key];
+    if (value === undefined || value === null) return fallback;
+    if (typeof value !== 'boolean') {
+      this.problems.push(`${path}.${key}: true vagy false kell`);
+      return fallback;
+    }
+    return value;
+  }
+
+  oneOf<T extends string | number>(
+    raw: Raw,
+    key: string,
+    path: string,
+    allowed: readonly T[],
+    fallback: T | undefined,
+  ): T {
+    const value = raw[key];
+    if (value === undefined || value === null) {
+      if (fallback !== undefined) return fallback;
+      this.problems.push(
+        `${path}.${key}: kötelező, lehetséges értékek: ${allowed.join(', ')}`,
+      );
+      return allowed[0];
+    }
+    if ((allowed as readonly unknown[]).includes(value)) return value as T;
+    this.problems.push(
+      `${path}.${key}: lehetséges értékek: ${allowed.join(', ')}; ez érkezett: ${JSON.stringify(value)}`,
+    );
+    return fallback ?? allowed[0];
+  }
+}
+
+function defaultPhases(type: MeterType): PhaseCount {
+  return type === 'shelly-gen2' ? 1 : 3;
+}
+
+function parseMeter(
+  r: Reader,
+  value: unknown,
+  path: string,
+  role: MeterRole,
+): MeterConfig | null {
+  const raw = r.obj(value, path);
+  if (!raw) return null;
+
+  const id = r.str(raw, 'id', path);
+  if (id && !ID_PATTERN.test(id))
+    r.problems.push(
+      `${path}.id: csak betű, szám, kötőjel és aláhúzás lehet (legfeljebb 64 karakter)`,
+    );
+  if (id === REST_NODE_ID)
+    r.problems.push(`${path}.id: a "${REST_NODE_ID}" azonosító foglalt`);
+
+  const type = r.oneOf<MeterType>(
+    raw,
+    'type',
+    path,
+    ALLOWED_TYPES[role],
+    undefined,
+  );
+  const phases = r.oneOf<PhaseCount>(
+    raw,
+    'phases',
+    path,
+    [1, 3],
+    defaultPhases(type),
+  );
+  const phase: PhaseId | null =
+    phases === 1 ? r.oneOf(raw, 'phase', path, PHASE_IDS, 'L1') : null;
+
+  const base: MeterBase = {
+    id,
+    name: r.str(raw, 'name', path, id),
+    phases,
+    phase,
+    invert: r.bool(raw, 'invert', path, false),
+  };
+
+  switch (type) {
+    case 'shelly-gen2': {
+      if (phases !== 1)
+        r.problems.push(
+          `${path}.phases: a shelly-gen2 típus egyfázisú (phases: 1); háromfázisú mérőhöz a shelly-3em-gen3 típus való`,
+        );
+      const component = r.str(raw, 'component', path, 'switch:0');
+      if (!SHELLY_COMPONENT.test(component))
+        r.problems.push(
+          `${path}.component: switch:N, pm1:N vagy em1:N alakú kell, ez érkezett: "${component}"`,
+        );
+      return {
+        ...base,
+        type,
+        topicPrefix: r.str(raw, 'topicPrefix', path),
+        component,
+      };
+    }
+    case 'shelly-3em-gen3':
+      if (phases !== 3)
+        r.problems.push(
+          `${path}.phases: a shelly-3em-gen3 háromfázisú (phases: 3); egyetlen csatornájához a shelly-gen2 típust használd em1:N komponenssel`,
+        );
+      return {
+        ...base,
+        type,
+        topicPrefix: r.str(raw, 'topicPrefix', path),
+        profile: r.oneOf(
+          raw,
+          'profile',
+          path,
+          ['triphase', 'monophase'] as const,
+          'triphase',
+        ),
+      };
+    case 'fronius-meter':
+    case 'fronius-gen24': {
+      const host = r.str(raw, 'host', path).replace(/\/+$/, '');
+      if (host && !/^https?:\/\//.test(host))
+        r.problems.push(
+          `${path}.host: http:// vagy https:// kezdetű cím kell, pl. http://192.168.1.50`,
+        );
+      const common = {
+        ...base,
+        host,
+        deviceId: r.int(
+          raw,
+          'deviceId',
+          path,
+          type === 'fronius-meter' ? 0 : 1,
+          0,
+          255,
+        ),
+        pollIntervalMs: r.int(raw, 'pollIntervalMs', path, 2000, 500, 600_000),
+        timeoutMs: r.int(raw, 'timeoutMs', path, 1500, 100, 60_000),
+      };
+      if (type === 'fronius-meter') return { ...common, type };
+      return {
+        ...common,
+        type,
+        phaseWeightsIntervalMs: r.int(
+          raw,
+          'phaseWeightsIntervalMs',
+          path,
+          20_000,
+          0,
+          3_600_000,
+        ),
+      };
+    }
+  }
+}
+
+function parseMeterList(
+  r: Reader,
+  value: unknown,
+  path: string,
+  role: MeterRole,
+): MeterConfig[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    r.problems.push(`${path}: lista kell`);
+    return [];
+  }
+  return value
+    .map((item, i) => parseMeter(r, item, `${path}[${i}]`, role))
+    .filter((m): m is MeterConfig => m !== null);
+}
+
+/** Ellenőrzi a beolvasott (YAML/JSON) konfigurációt; hibánál minden problémát egyszerre jelez. */
+export function parseEnergyConfig(
+  value: unknown,
+  file = '<config>',
+): EnergyConfig {
+  const problems: string[] = [];
+  const r = new Reader(problems);
+  const root = r.obj(value, 'a konfiguráció gyökere') ?? {};
+
+  const mqttRaw = r.obj(root.mqtt ?? {}, 'mqtt') ?? {};
+  const mqtt: MqttConfig = {
+    url: r.str(mqttRaw, 'url', 'mqtt', 'mqtt://localhost:1883'),
+    username: r.optStr(mqttRaw, 'username', 'mqtt'),
+    password: r.optStr(mqttRaw, 'password', 'mqtt'),
+    clientId: r.str(
+      mqttRaw,
+      'clientId',
+      'mqtt',
+      `energy-monitor-${Math.random().toString(16).slice(2, 10)}`,
+    ),
+  };
+  if (!/^(mqtts?|wss?):\/\//.test(mqtt.url))
+    problems.push(
+      `mqtt.url: mqtt://, mqtts://, ws:// vagy wss:// kezdetű cím kell, ez érkezett: "${mqtt.url}"`,
+    );
+
+  let grid: MeterConfig | null = null;
+  if (root.grid === undefined) problems.push('grid: a központi mérő kötelező');
+  else grid = parseMeter(r, root.grid, 'grid', 'grid');
+
+  const config: EnergyConfig = {
+    mqtt,
+    publishIntervalMs: r.int(root, 'publishIntervalMs', '', 1000, 100, 60_000),
+    staleAfterMs: r.int(root, 'staleAfterMs', '', 30_000, 1000, 3_600_000),
+    shellyPollIntervalMs: r.int(
+      root,
+      'shellyPollIntervalMs',
+      '',
+      15_000,
+      0,
+      3_600_000,
+    ),
+    grid: grid as MeterConfig,
+    sources: parseMeterList(r, root.sources, 'sources', 'source'),
+    consumers: parseMeterList(r, root.consumers, 'consumers', 'consumer'),
+  };
+
+  const seen = new Set<string>();
+  for (const meter of allMeters(config)) {
+    if (!meter?.id) continue;
+    if (seen.has(meter.id))
+      problems.push(`id: a(z) "${meter.id}" azonosító többször szerepel`);
+    seen.add(meter.id);
+  }
+
+  // A gyökérszintű kulcsok hibaüzenetében ne legyen vezető pont.
+  const cleaned = problems.map((p) => p.replace(/^\./, ''));
+  if (cleaned.length > 0) throw new ConfigValidationError(file, cleaned);
+  return config;
+}
+
+export function allMeters(config: EnergyConfig): MeterConfig[] {
+  return [config.grid, ...config.sources, ...config.consumers].filter(Boolean);
+}
+
+/** Beolvassa a YAML (vagy JSON) konfigurációs fájlt. */
+export function loadEnergyConfig(file: string): EnergyConfig {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new ConfigValidationError(file, [
+      `a fájl nem olvasható (${(err as Error).message})`,
+    ]);
+  }
+  let value: unknown;
+  try {
+    value = parseYaml(text);
+  } catch (err) {
+    throw new ConfigValidationError(file, [
+      `nem értelmezhető YAML (${(err as Error).message})`,
+    ]);
+  }
+  return parseEnergyConfig(value, file);
+}

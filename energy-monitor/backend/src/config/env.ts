@@ -1,0 +1,74 @@
+import { readFileSync } from 'node:fs';
+import type { MqttConfig } from './energy-config.js';
+
+export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
+
+export interface AppEnv {
+  port: number;
+  /** A mérők konfigurációs fájlja (YAML vagy JSON). */
+  configFile: string;
+  logLevel: LogLevel;
+  /** A konfigurációs fájl MQTT-beállításait felülíró értékek. */
+  mqttOverride: Partial<MqttConfig>;
+}
+
+export class EnvValidationError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Hibás környezeti változók:\n- ${problems.join('\n- ')}`);
+  }
+}
+
+type Env = Record<string, string | undefined>;
+
+/** Beolvassa és ellenőrzi a környezeti változókat. */
+export function loadEnv(env: Env = process.env): AppEnv {
+  const problems: string[] = [];
+
+  let port = 3100;
+  if (env.PORT) {
+    port = Number(env.PORT);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      problems.push(
+        `PORT: 1 és 65535 közötti egész szám kell, ez érkezett: "${env.PORT}"`,
+      );
+      port = 3100;
+    }
+  }
+
+  const levels: LogLevel[] = ['error', 'warn', 'info', 'debug'];
+  let logLevel: LogLevel = 'info';
+  if (env.LOG_LEVEL) {
+    if ((levels as string[]).includes(env.LOG_LEVEL))
+      logLevel = env.LOG_LEVEL as LogLevel;
+    else
+      problems.push(
+        `LOG_LEVEL: megengedett értékek: ${levels.join(', ')}; ez érkezett: "${env.LOG_LEVEL}"`,
+      );
+  }
+
+  const mqttOverride: Partial<MqttConfig> = {};
+  if (env.MQTT_URL) mqttOverride.url = env.MQTT_URL;
+  if (env.MQTT_USERNAME) mqttOverride.username = env.MQTT_USERNAME;
+  if (env.MQTT_PASSWORD) mqttOverride.password = env.MQTT_PASSWORD;
+  if (env.MQTT_PASSWORD_FILE) {
+    try {
+      mqttOverride.password = readFileSync(
+        env.MQTT_PASSWORD_FILE,
+        'utf8',
+      ).trim();
+    } catch (err) {
+      problems.push(
+        `MQTT_PASSWORD_FILE: a fájl nem olvasható (${(err as Error).message})`,
+      );
+    }
+  }
+  if (env.MQTT_CLIENT_ID) mqttOverride.clientId = env.MQTT_CLIENT_ID;
+
+  if (problems.length > 0) throw new EnvValidationError(problems);
+  return {
+    port,
+    configFile: env.ENERGY_CONFIG || './config/energy.yaml',
+    logLevel,
+    mqttOverride,
+  };
+}
