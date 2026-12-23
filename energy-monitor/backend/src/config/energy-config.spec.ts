@@ -175,6 +175,34 @@ describe('parseEnergyConfig', () => {
     ).toEqual([expect.stringMatching(/^consumers\[0\]\.fullTopic:/)]);
   });
 
+  it('shelly-gen2: a cover:N komponenst is elfogadja (2PM redőnymódban)', () => {
+    const config = parseEnergyConfig({
+      ...valid,
+      consumers: [
+        {
+          id: 'blind',
+          type: 'shelly-gen2',
+          topicPrefix: 'shellyplus2pm-x',
+          component: 'cover:0',
+        },
+      ],
+    });
+    expect(config.consumers[0]).toMatchObject({ component: 'cover:0' });
+    expect(
+      problems({
+        ...valid,
+        consumers: [
+          {
+            id: 'l',
+            type: 'shelly-gen2',
+            topicPrefix: 'x',
+            component: 'light:0',
+          },
+        ],
+      }),
+    ).toEqual([expect.stringMatching(/switch:N, cover:N, pm1:N vagy em1:N/)]);
+  });
+
   it('a központi mérő kötelező', () => {
     expect(problems({ mqtt: {} })).toContain('grid: a központi mérő kötelező');
   });

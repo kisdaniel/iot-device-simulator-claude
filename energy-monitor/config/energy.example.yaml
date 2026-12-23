@@ -58,7 +58,7 @@ sources:
     phaseWeightsIntervalMs: 20000  # fázisarány (3PInverterData) ennyi ms-onként; 0 = egyenlő elosztás
 
 # Fogyasztók. Egyfázisú mérőnél a phase mondja meg, melyik fázisra csatlakozik a kör.
-# shelly-gen2 (Gen2/Gen3/Gen4) component: switch:N (1PM, 2PM, Plus Plug), pm1:N (PM Mini), em1:N (Pro EM, EM Gen3)
+# shelly-gen2 (Gen2/Gen3/Gen4) component: switch:N (1PM, 2PM, Plus Plug), cover:N (2PM redőnymódban), pm1:N (PM Mini), em1:N (Pro EM, EM Gen3)
 # shelly-gen1 (shellies/... topicok): meter: relay (1PM, Plug S) vagy emeter (EM, 3EM), channel: N
 # tasmota: topic (az eszköz Topic beállítása), fullTopic (alap: %prefix%/%topic%/), channel: N
 # Háromfázisú mérőnél phaseMap: [L2, L3, L1] = a mérő 1., 2., 3. fázisa a házban L2, L3, L1

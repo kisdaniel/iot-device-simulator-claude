@@ -6,7 +6,7 @@ type Raw = Record<string, unknown>;
 
 /**
  * A Shelly Gen2+ komponensek teljesítménymezője:
- * switch:N és pm1:N → apower, em1:N → act_power, em:N → a/b/c_act_power.
+ * switch:N, cover:N és pm1:N → apower, em1:N → act_power, em:N → a/b/c_act_power.
  * Forrás: https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/
  */
 export function singlePhasePower(
@@ -14,7 +14,8 @@ export function singlePhasePower(
   status: Raw,
 ): number | null {
   const kind = component.split(':')[0];
-  if (kind === 'switch' || kind === 'pm1') return finiteOrNull(status.apower);
+  if (kind === 'switch' || kind === 'cover' || kind === 'pm1')
+    return finiteOrNull(status.apower);
   if (kind === 'em1') return finiteOrNull(status.act_power);
   return null;
 }
