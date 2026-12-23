@@ -216,12 +216,37 @@ const SLOT_BOTTOM = 160;
 const BOX_W = 140;
 const TOP_Y = 40;
 const TOP_H = 110;
-const BOTTOM_Y = BUS_Y + 130;
+const BOTTOM_OFFSET = 130;
 const BOTTOM_H = 112;
 const DROP_SPREAD = 12;
+/** Két fogyasztósor sínje közti távolság. */
+const ROW_H = 300;
+/** Az első fogyasztó doboza a gerinctől jobbra. */
+const FIRST_X = BUS_X0 + 50;
 
-function busY(mode: ViewMode, phase: number): number {
-  return mode === 1 ? BUS_Y : BUS_Y + (phase - 1) * PHASE_GAP;
+/** A sor gyűjtősínjének (fázis)vonala. */
+function busY(mode: ViewMode, phase: number, row = 0): number {
+  return BUS_Y + row * ROW_H + (mode === 1 ? 0 : (phase - 1) * PHASE_GAP);
+}
+
+/** A sorokat összekötő függőleges gerinc (fázis)vonalának x helye: egymásba ágyazott L alakok. */
+function trunkX(mode: ViewMode, phase: number): number {
+  return mode === 1 ? BUS_X0 : BUS_X0 + phase * PHASE_GAP;
+}
+
+function bottomY(row: number): number {
+  return BUS_Y + row * ROW_H + BOTTOM_OFFSET;
+}
+
+/** Hány fogyasztó fér egy sorba a megadott szélességben (legalább 2); végtelennél mind. */
+export function consumerRows(count: number, maxWidth: number): { rows: number; perRow: number } {
+  if (count === 0) return { rows: 1, perRow: 1 };
+  const capacity = Number.isFinite(maxWidth)
+    ? Math.max(2, Math.floor((maxWidth - FIRST_X - 40) / SLOT_BOTTOM))
+    : count;
+  const rows = Math.ceil(count / capacity);
+  // Egyenletes elosztás: 9 elem, 4 hely → 3 + 3 + 3, nem 4 + 4 + 1.
+  return { rows, perRow: Math.ceil(count / rows) };
 }
 
 /** A nézetben látható „fázisok”: egyfázisú nézetben egyetlen összegvonal. */
@@ -255,29 +280,38 @@ function phaseLines(node: EnergyNode, mode: ViewMode, fmt: (value: number) => st
 }
 
 interface Attachment {
+  /** A fogyasztósor (0 = a felső, a forrásokkal közös sín). */
+  row: number;
   x: number;
   /** A sínbe betáplált teljesítmény fázisonként (forrás +, fogyasztó −). */
   inject: PhaseValues;
 }
 
+function negatedSum(attachments: Attachment[]): PhaseValues {
+  const result: PhaseValues = [0, 0, 0];
+  for (const a of attachments) for (let i = 0; i < 3; i++) result[i] -= a.inject[i];
+  return result;
+}
+
 /**
- * A gyűjtősín szakaszain folyó teljesítmény: balról a főmérőn át érkezik a
- * hálózati teljesítmény, és minden csatlakozásnál hozzáadódik a betáplálás.
- * Az eredmény szakaszonként (a csatlakozások között, balról jobbra), pozitív = jobbra.
+ * Egy sín szakaszain folyó teljesítmény (pozitív = jobbra): minden szakaszon
+ * az folyik, amit a tőle jobbra lévő csatlakozások együtt igényelnek
+ * (fogyasztás − betáplálás). A szakaszok a from ponttól a csatlakozásokig tartanak.
  */
 export function busSegmentFlows(
-  grid: PhaseValues,
-  attachments: Attachment[],
+  from: number,
+  attachments: { x: number; inject: PhaseValues }[],
 ): { from: number; to: number; flow: PhaseValues }[] {
   const sorted = [...attachments].sort((a, b) => a.x - b.x);
   const segments: { from: number; to: number; flow: PhaseValues }[] = [];
-  let flow: PhaseValues = [...grid];
-  let x = BUS_X0;
-  for (const a of sorted) {
-    if (a.x > x) segments.push({ from: x, to: a.x, flow: [...flow] });
-    flow = flow.map((v, i) => v + a.inject[i]) as PhaseValues;
+  let x = from;
+  sorted.forEach((a, i) => {
+    if (a.x > x) {
+      const right = sorted.slice(i).map((r) => ({ row: 0, ...r }));
+      segments.push({ from: x, to: a.x, flow: negatedSum(right) });
+    }
     x = Math.max(x, a.x);
-  }
+  });
   return segments;
 }
 
@@ -289,6 +323,8 @@ export function buildLayout(
   live: EnergySnapshot,
   mode: ViewMode,
   energy: EnergySummary | null = null,
+  /** A rendelkezésre álló szélesség (px); ha a fogyasztók nem férnek ki, több sorba törnek. */
+  maxWidth = Number.POSITIVE_INFINITY,
 ): SchematicLayout {
   const fmt = energy ? formatEnergy : formatPower;
   const snapshot = energy ? energySnapshot(live, energy) : live;
@@ -355,7 +391,7 @@ export function buildLayout(
     });
     wires.push({
       id: `grid-bus-${lane}`,
-      d: `M325 ${y} H${BUS_X0}`,
+      d: `M325 ${y} H${trunkX(mode, lane)}`,
       power: p,
       color,
       label: null,
@@ -430,7 +466,7 @@ export function buildLayout(
       });
       junctions.push({ x, y, color: laneColor(mode, lane, COLORS.bus) });
     }
-    attachments.push({ x: ax, inject: [...source.power] });
+    attachments.push({ row: 0, x: ax, inject: [...source.power] });
 
     if (hasBattery) {
       const bx = topX + BOX_W + 40;
@@ -475,18 +511,22 @@ export function buildLayout(
     topX += 60;
   }
 
-  // Fogyasztók és a nem mért rész -------------------------------------------
-  let bottomX = BUS_X0 + 30;
+  // Fogyasztók és a nem mért rész, szükség esetén több sorban -------------
   const bottomNodes = [...snapshot.consumers, snapshot.rest];
-  for (const node of bottomNodes) {
+  const { rows, perRow } = consumerRows(bottomNodes.length, maxWidth);
+  const rowEnds: number[] = Array.from({ length: rows }, () => FIRST_X);
+  bottomNodes.forEach((node, index) => {
+    const row = Math.floor(index / perRow);
+    const x0 = FIRST_X + (index % perRow) * SLOT_BOTTOM;
+    const top = bottomY(row);
     const isRest = node.kind === 'rest';
-    const ax = bottomX + BOX_W / 2;
+    const ax = x0 + BOX_W / 2;
     const nl = nodeLanes(node, mode);
     boxes.push({
       id: node.id,
       kind: isRest ? 'rest' : 'consumer',
-      x: bottomX,
-      y: BOTTOM_Y,
+      x: x0,
+      y: top,
       w: BOX_W,
       h: BOTTOM_H,
       icon: isRest ? 'bi-question-circle' : node.phases === 3 ? 'bi-plug-fill' : 'bi-plug',
@@ -499,67 +539,84 @@ export function buildLayout(
     });
     for (const lane of nl) {
       const x = ax + dropOffset(nl.length, lane);
-      const y = busY(mode, lane);
+      const y = busY(mode, lane, row);
       const p = laneValue(node.power, mode, lane);
       wires.push({
         id: `${node.id}-drop-${lane}`,
-        d: `M${x} ${y} V${BOTTOM_Y}`,
+        d: `M${x} ${y} V${top}`,
         power: p,
         color: laneColor(mode, lane, isRest ? COLORS.bus : COLORS.consumer),
         label: nl.length === 1 ? fmt(Math.abs(p)) : null,
         labelX: x + 8,
-        labelY: (BUS_Y + BOTTOM_Y) / 2 + 14,
+        labelY: busY(1, 0, row) + BOTTOM_OFFSET / 2 + 14,
       });
       junctions.push({ x, y, color: laneColor(mode, lane, COLORS.bus) });
     }
-    attachments.push({ x: ax, inject: node.power.map((v) => -v) as PhaseValues });
-    bottomX += SLOT_BOTTOM;
-  }
+    attachments.push({ row, x: ax, inject: node.power.map((v) => -v) as PhaseValues });
+    rowEnds[row] = x0 + SLOT_BOTTOM;
+  });
+  rowEnds[0] = Math.max(rowEnds[0], topX);
 
-  // Gyűjtősín ----------------------------------------------------------------
-  const busEnd = Math.max(topX, bottomX) - 10;
-  const segments = busSegmentFlows(grid.power, attachments);
-  for (const lane of ls) {
-    const y = busY(mode, lane);
-    segments.forEach((s, i) => {
-      wires.push({
-        id: `bus-${lane}-${i}`,
-        d: `M${s.from} ${y} H${s.to}`,
-        power: laneValue(s.flow, mode, lane),
-        color: laneColor(mode, lane, COLORS.bus),
-        label: null,
-        labelX: 0,
-        labelY: 0,
+  // Gyűjtősínek soronként és a bal oldali gerinc ------------------------------
+  const busLabels: SchematicLayout['busLabels'] = [];
+  for (let row = 0; row < rows; row++) {
+    const busEnd = rowEnds[row] - 10;
+    const rowAttachments = attachments.filter((a) => a.row === row);
+    for (const lane of ls) {
+      const y = busY(mode, lane, row);
+      const start = trunkX(mode, lane);
+      const segments = busSegmentFlows(start, rowAttachments);
+      segments.forEach((seg, i) => {
+        wires.push({
+          id: `bus-${row}-${lane}-${i}`,
+          d: `M${seg.from} ${y} H${seg.to}`,
+          power: laneValue(seg.flow, mode, lane),
+          color: laneColor(mode, lane, COLORS.bus),
+          label: null,
+          labelX: 0,
+          labelY: 0,
+        });
       });
-    });
-    const last = segments.at(-1)?.to ?? BUS_X0;
-    if (busEnd > last)
-      wires.push({
-        id: `bus-${lane}-end`,
-        d: `M${last} ${y} H${busEnd}`,
-        power: 0,
-        color: laneColor(mode, lane, COLORS.bus),
-        label: null,
-        labelX: 0,
-        labelY: 0,
-      });
+      const last = segments.at(-1)?.to ?? start;
+      if (busEnd > last)
+        wires.push({
+          id: `bus-${row}-${lane}-end`,
+          d: `M${last} ${y} H${busEnd}`,
+          power: 0,
+          color: laneColor(mode, lane, COLORS.bus),
+          label: null,
+          labelX: 0,
+          labelY: 0,
+        });
+      // Gerinc az előző sortól ehhez: lefelé az folyik, amit ez és az alatta lévő sorok igényelnek.
+      if (row > 0) {
+        const below = negatedSum(attachments.filter((a) => a.row >= row));
+        wires.push({
+          id: `trunk-${row}-${lane}`,
+          d: `M${start} ${busY(mode, lane, row - 1)} V${y}`,
+          power: laneValue(below, mode, lane),
+          color: laneColor(mode, lane, COLORS.bus),
+          label: null,
+          labelX: 0,
+          labelY: 0,
+        });
+      }
+    }
+    if (mode === 1)
+      busLabels.push({ x: busEnd + 8, y: busY(1, 0, row) + 4, text: 'Σ', color: COLORS.bus });
+    else
+      PHASE_IDS.forEach((p, i) =>
+        busLabels.push({ x: busEnd + 8, y: busY(3, i, row) + 4, text: p, color: PHASE_COLORS[i] }),
+      );
   }
-  const busLabels =
-    mode === 1
-      ? [{ x: busEnd + 8, y: BUS_Y + 4, text: 'Σ', color: COLORS.bus }]
-      : PHASE_IDS.map((p, i) => ({
-          x: busEnd + 8,
-          y: busY(3, i) + 4,
-          text: p,
-          color: PHASE_COLORS[i],
-        }));
+  const width = Math.max(...rowEnds) - 10;
 
   // A kiegészítő sorok miatt a doboz lefelé nőhet (a vezetékek alatta futnak).
   for (const box of boxes) box.h = Math.max(box.h, 86 + (box.flows.length + box.lines.length) * 14);
 
   return {
-    width: Math.max(busEnd + 50, 900),
-    height: BOTTOM_Y + BOTTOM_H + 20,
+    width: Math.max(width + 50, 900),
+    height: Math.max(...boxes.map((b) => b.y + b.h)) + 20,
     boxes,
     wires,
     junctions,

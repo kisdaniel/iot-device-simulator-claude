@@ -104,7 +104,9 @@ A backend a pillanatképekből számolja az energiát (W × idő), és óránké
 - **Fogyasztók, ház, egyéb:** fázisonként és összesen a fogyasztás.
 - **Inverter:** AC termelés; **napelem:** DC termelés; **akku:** kisütés és töltés.
 
-Az elérhetetlen mérő nem számít, és a 10 s-nál hosszabb kiesést (pl. leállás) sem integrálja. A felületen az ábra fölötti választóval (Pillanatnyi, Óra, Nap, Hét, Hónap, Év) az aktuális időszak összesítése jelenik meg minden elemnél, Wh-ban, illetve kWh-ban. A főmérő energiamérleg nézetben a mérleg szerinti, 3 fázis nézetben a fázisonkénti vételezést és betáplálást mutatja.
+Az elérhetetlen mérő nem számít, és a 10 s-nál hosszabb kiesést (pl. leállás) sem integrálja. Ha a fogyasztók nem férnek ki egy sorban, az ábra több sorba töri őket; a sorokat a főmérő utáni függőleges gerincvezeték köti össze.
+
+A felületen az ábra fölötti választóval (Pillanatnyi, Óra, Nap, Hét, Hónap, Év) az aktuális időszak összesítése jelenik meg minden elemnél, Wh-ban, illetve kWh-ban. A főmérő energiamérleg nézetben a mérleg szerinti, 3 fázis nézetben a fázisonkénti vételezést és betáplálást mutatja.
 
 ## Adatforrások
 

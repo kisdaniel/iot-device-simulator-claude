@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import type { EnergySnapshot, EnergySummary } from '@energy-monitor/shared';
 import { type Box, buildLayout, flowDuration, type ViewMode, type Wire } from './schematic-layout';
 
@@ -15,8 +25,25 @@ export class Schematic {
   /** Ha meg van adva, az időszak energiáját mutatja (animáció nélkül). */
   readonly energy = input<EnergySummary | null>(null);
 
+  /** A rendelkezésre álló szélesség; ennél szélesebb fogyasztósor több sorba törik. */
+  private readonly width = signal(Number.POSITIVE_INFINITY);
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      const observer = new ResizeObserver(([entry]) => {
+        const width = Math.floor(entry.contentRect.width);
+        // Kis változásra (pl. görgetősáv) ne rendezze át az ábrát.
+        if (width > 0 && Math.abs(width - this.width()) >= 20) this.width.set(width);
+      });
+      observer.observe(host);
+      destroyRef.onDestroy(() => observer.disconnect());
+    });
+  }
+
   protected readonly layout = computed(() =>
-    buildLayout(this.snapshot(), this.mode(), this.energy()),
+    buildLayout(this.snapshot(), this.mode(), this.energy(), this.width()),
   );
 
   protected flowStyle(wire: Wire): Record<string, string> | null {
