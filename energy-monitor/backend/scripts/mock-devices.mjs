@@ -150,14 +150,42 @@ function componentStatus(meter, power) {
   };
 }
 
-function shellyMeters() {
+function allShelly() {
   const list = consumers.map((c) => ({
     meter: c,
     power: () => state.consumers.get(c.id) ?? [0, 0, 0],
   }));
   if (grid?.type?.startsWith('shelly'))
     list.push({ meter: grid, power: () => state.grid });
-  return list.filter((m) => m.meter.type?.startsWith('shelly'));
+  return list;
+}
+
+/** Gen2+ eszközök (JSON állapot, RPC). */
+function shellyMeters() {
+  return allShelly().filter(
+    (m) => m.meter.type === 'shelly-gen2' || m.meter.type === 'shelly-3em-gen3',
+  );
+}
+
+/** Gen1 eszközök: <előtag>/relay|emeter/<n>/power egyszerű számmal. */
+function publishGen1() {
+  for (const { meter, power } of allShelly().filter(
+    (m) => m.meter.type === 'shelly-gen1',
+  )) {
+    const p = power();
+    const prefix = String(meter.topicPrefix).replace(/\/+$/, '');
+    if (meter.phases === 3) {
+      p.forEach((v, i) =>
+        client.publish(`${prefix}/emeter/${i}/power`, v.toFixed(2)),
+      );
+    } else {
+      const kind = meter.meter ?? 'relay';
+      const ch = meter.channel ?? 0;
+      const total = p.reduce((a, b) => a + b, 0);
+      client.publish(`${prefix}/${kind}/${ch}/power`, total.toFixed(2));
+      if (kind === 'relay') client.publish(`${prefix}/relay/${ch}`, 'on');
+    }
+  }
 }
 
 /** Egy topic-előtag összes figyelt komponense (a 2PM két kimenete egy eszköz). */
@@ -279,7 +307,14 @@ const client = connect(`mqtt://localhost:${MQTT_PORT}`, {
 client.on('connect', () => {
   const prefixes = [...new Set(shellyMeters().map((m) => m.meter.topicPrefix))];
   client.subscribe(prefixes.map((p) => `${p}/rpc`));
-  console.log(`Szimulált Shelly eszközök: ${prefixes.join(', ') || 'nincs'}`);
+  console.log(
+    `Szimulált Shelly Gen2+ eszközök: ${prefixes.join(', ') || 'nincs'}`,
+  );
+  const gen1 = allShelly()
+    .filter((m) => m.meter.type === 'shelly-gen1')
+    .map((m) => m.meter.topicPrefix);
+  if (gen1.length)
+    console.log(`Szimulált Shelly Gen1 eszközök: ${gen1.join(', ')}`);
 });
 // Shelly.GetStatus válasz a kérésben megadott src/rpc topicra.
 client.on('message', (topic, payload) => {
@@ -305,6 +340,7 @@ step();
 setInterval(() => {
   step();
   if (!client.connected) return;
+  publishGen1();
   for (const prefix of new Set(
     shellyMeters().map((m) => m.meter.topicPrefix),
   )) {

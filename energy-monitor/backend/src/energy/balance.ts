@@ -62,7 +62,13 @@ export function buildSnapshot(
   mqttConnected: boolean,
 ): EnergySnapshot {
   const node = (meter: MeterConfig, kind: NodeKind) =>
-    toNode(meter, kind, readings.get(meter.id), now, config.staleAfterMs);
+    toNode(
+      meter,
+      kind,
+      readings.get(meter.id),
+      now,
+      meter.staleAfterMs ?? config.staleAfterMs,
+    );
 
   const grid = node(config.grid, 'grid');
   const sources = config.sources.map((m) => node(m, 'source'));

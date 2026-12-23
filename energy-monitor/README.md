@@ -56,10 +56,13 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | `sources` | `[]` | Áramforrások (egyelőre csak Fronius GEN24) |
 | `consumers` | `[]` | Mért fogyasztók |
 
-**Minden mérőnél:** `id` (egyedi; a `rest` foglalt), `name`, `type`, `phases` (`1` vagy `3`), egyfázisúnál `phase` (`L1`/`L2`/`L3`), és szükség esetén `invert: true`, ha a mérő fordítva mér.
+**Minden mérőnél:** `id` (egyedi; a `rest` foglalt), `name`, `type`, `phases` (`1` vagy `3`), egyfázisúnál `phase` (`L1`/`L2`/`L3`), szükség esetén `invert: true`, ha a mérő fordítva mér, és `staleAfterMs`, ha az adott mérőnél más elavulási idő kell (Gen1-nél alapból 90 000, mert csak kb. 30 s-onként küld).
+
+**Gen1 vagy Gen2+?** A Gen1 eszközök `shellies/<id>/…` topicokra küldenek, a Gen2/3/4 eszközök `<előtag>/status/…` és `<előtag>/events/rpc` topicokra. A `http://<eszköz-IP>/shelly` válaszában a Gen2+ eszközöknél van `"gen"` mező, a Gen1-nél nincs.
 
 | `type` | Eszköz | Szerep | Saját mezők |
 | --- | --- | --- | --- |
+| `shelly-gen1` | Shelly Gen1 (1PM, Plug S, EM, 3EM…), `shellies/…` topicok | főmérő, fogyasztó | `topicPrefix` (teljes, pl. `shellies/shelly-power-1`), `meter`: `relay` (alap) vagy `emeter`, `channel` (alap: `0`); háromfázisú csak `emeter` lehet (`emeter/0..2` = L1..L3) |
 | `shelly-gen2` | Shelly Gen2/3/4 egycsatornás mérés (1PM, 2PM, Plus Plug, PM Mini, Pro EM…) | főmérő, fogyasztó | `topicPrefix`, `component`: `switch:N` (alap: `switch:0`), `pm1:N` vagy `em1:N` |
 | `shelly-3em-gen3` | Shelly 3EM-63T Gen3 | főmérő, fogyasztó | `topicPrefix`, `profile`: `triphase` (`em:0`, alap) vagy `monophase` (`em1:0..2` = L1..L3) |
 | `fronius-meter` | Fronius Smart Meter az inverteren át | főmérő | `host`, `deviceId` (alap: `0`), `pollIntervalMs` (`2000`), `timeoutMs` (`1500`) |
@@ -86,7 +89,9 @@ Minden érték watt, fázisonként.
 
 ## Adatforrások
 
-**Shelly (MQTT).** `<előtag>/status/<komponens>` (általános állapotüzenetek), `<előtag>/events/rpc` (`NotifyStatus`, `NotifyFullStatus`), valamint időközönként `Shelly.GetStatus` kérés az `<előtag>/rpc` topicra. Így az az eszköz is mér, amelyen az állapotüzenetek ki vannak kapcsolva.
+**Shelly Gen1 (MQTT).** `<előtag>/relay/<n>/power`, illetve `<előtag>/emeter/<n>/power`, egyszerű számértékkel (W). A többi topic (`energy`, `temperature` stb.) nem kell.
+
+**Shelly Gen2+ (MQTT).** `<előtag>/status/<komponens>` (általános állapotüzenetek), `<előtag>/events/rpc` (`NotifyStatus`, `NotifyFullStatus`), valamint időközönként `Shelly.GetStatus` kérés az `<előtag>/rpc` topicra. Így az az eszköz is mér, amelyen az állapotüzenetek ki vannak kapcsolva.
 
 **Fronius (Solar API v1, REST).** Minden lekérdezés időközét a konfiguráció adja meg, eszközönként: `pollIntervalMs` a mérő, ill. az inverter teljesítményének lekérdezése, `phaseWeightsIntervalMs` az inverter fázisarányáé, `timeoutMs` egy kérés időkorlátja. A lassú válasz nem halmozódik: amíg egy kérés fut, a következő kimarad.
 

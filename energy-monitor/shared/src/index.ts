@@ -20,7 +20,11 @@ export type PhaseCount = 1 | 3;
 export const ENERGY_WS_PATH = '/ws';
 
 export type MeterType =
-  'shelly-gen2' | 'shelly-3em-gen3' | 'fronius-meter' | 'fronius-gen24';
+  | 'shelly-gen1'
+  | 'shelly-gen2'
+  | 'shelly-3em-gen3'
+  | 'fronius-meter'
+  | 'fronius-gen24';
 
 export type NodeKind = 'grid' | 'source' | 'consumer' | 'rest';
 
