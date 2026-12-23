@@ -20,6 +20,25 @@ interface MeterBase {
   invert: boolean;
   /** Mérőnkénti elavulási idő (ms); null = a globális staleAfterMs. */
   staleAfterMs: number | null;
+  /**
+   * Háromfázisú mérőnél: a mérő 1., 2., 3. fázisa a házban melyik fázis
+   * (pl. [L2, L3, L1]); null = azonos (L1, L2, L3).
+   */
+  phaseMap: [PhaseId, PhaseId, PhaseId] | null;
+}
+
+/**
+ * Tasmota energiamérő: tele/<topic>/SENSOR és stat/<topic>/STATUS10 üzenetek
+ * ENERGY.Power mezője (több csatornánál tömb).
+ */
+export interface TasmotaMeterConfig extends MeterBase {
+  type: 'tasmota';
+  /** Az eszköz Topic beállítása, pl. tasmota_BE54DC */
+  topic: string;
+  /** Az eszköz FullTopic beállítása; alap: %prefix%/%topic%/ */
+  fullTopic: string;
+  /** Egyfázisú mérésnél a csatorna a Power tömbben (0-tól). */
+  channel: number;
 }
 
 /**
@@ -73,6 +92,7 @@ export interface FroniusGen24Config extends FroniusBase {
 }
 
 export type MeterConfig =
+  | TasmotaMeterConfig
   | ShellyGen1MeterConfig
   | ShellyGen2MeterConfig
   | Shelly3emMeterConfig
@@ -111,6 +131,8 @@ export interface EnergyConfig {
   staleAfterMs: number;
   /** Shelly.GetStatus lekérdezés MQTT RPC-n ilyen időközönként (ms); 0 = kikapcsolva. */
   shellyPollIntervalMs: number;
+  /** Tasmota "Status 10" lekérdezés ilyen időközönként (ms); 0 = csak a TelePeriod üzenetek. */
+  tasmotaPollIntervalMs: number;
   grid: MeterConfig;
   sources: MeterConfig[];
   consumers: MeterConfig[];
@@ -126,9 +148,15 @@ export class ConfigValidationError extends Error {
 }
 
 const ALLOWED_TYPES: Record<MeterRole, readonly MeterType[]> = {
-  grid: ['shelly-gen1', 'shelly-gen2', 'shelly-3em-gen3', 'fronius-meter'],
+  grid: [
+    'shelly-gen1',
+    'shelly-gen2',
+    'shelly-3em-gen3',
+    'tasmota',
+    'fronius-meter',
+  ],
   source: ['fronius-gen24'],
-  consumer: ['shelly-gen1', 'shelly-gen2', 'shelly-3em-gen3'],
+  consumer: ['shelly-gen1', 'shelly-gen2', 'shelly-3em-gen3', 'tasmota'],
 };
 
 const SHELLY_COMPONENT = /^(switch|pm1|em1):\d+$/;
@@ -228,7 +256,37 @@ class Reader {
 }
 
 function defaultPhases(type: MeterType): PhaseCount {
-  return type === 'shelly-gen2' || type === 'shelly-gen1' ? 1 : 3;
+  return type === 'shelly-gen2' || type === 'shelly-gen1' || type === 'tasmota'
+    ? 1
+    : 3;
+}
+
+function parsePhaseMap(
+  r: Reader,
+  raw: Raw,
+  path: string,
+  phases: PhaseCount,
+): [PhaseId, PhaseId, PhaseId] | null {
+  const value = raw.phaseMap;
+  if (value === undefined || value === null) return null;
+  if (phases !== 3) {
+    r.problems.push(
+      `${path}.phaseMap: csak háromfázisú mérőnél adható meg (egyfázisúnál a phase mező való)`,
+    );
+    return null;
+  }
+  const ok =
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((p) => (PHASE_IDS as readonly unknown[]).includes(p)) &&
+    new Set(value).size === 3;
+  if (!ok) {
+    r.problems.push(
+      `${path}.phaseMap: az L1, L2, L3 egy sorrendje kell, pl. [L2, L3, L1]; ez érkezett: ${JSON.stringify(value)}`,
+    );
+    return null;
+  }
+  return value as [PhaseId, PhaseId, PhaseId];
 }
 
 function parseMeter(
@@ -277,9 +335,24 @@ function parseMeter(
           ? GEN1_DEFAULT_STALE_MS
           : null
         : r.int(raw, 'staleAfterMs', path, 30_000, 1000, 3_600_000),
+    phaseMap: parsePhaseMap(r, raw, path, phases),
   };
 
   switch (type) {
+    case 'tasmota': {
+      const fullTopic = r.str(raw, 'fullTopic', path, '%prefix%/%topic%/');
+      if (!fullTopic.includes('%prefix%') || !fullTopic.includes('%topic%'))
+        r.problems.push(
+          `${path}.fullTopic: tartalmaznia kell a %prefix% és a %topic% részt (alap: %prefix%/%topic%/)`,
+        );
+      return {
+        ...base,
+        type,
+        topic: r.str(raw, 'topic', path),
+        fullTopic: fullTopic.endsWith('/') ? fullTopic : `${fullTopic}/`,
+        channel: r.int(raw, 'channel', path, 0, 0, 15),
+      };
+    }
     case 'shelly-gen1': {
       const meter = r.oneOf(
         raw,
@@ -461,6 +534,14 @@ export function parseEnergyConfig(
       'shellyPollIntervalMs',
       '',
       15_000,
+      0,
+      3_600_000,
+    ),
+    tasmotaPollIntervalMs: r.int(
+      root,
+      'tasmotaPollIntervalMs',
+      '',
+      10_000,
       0,
       3_600_000,
     ),

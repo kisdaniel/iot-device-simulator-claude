@@ -52,6 +52,7 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | `publishIntervalMs` | `1000` | Ennyi ms-onként megy pillanatkép a WebSocketre |
 | `staleAfterMs` | `30000` | Ennyi ms adat nélkül a mérő elérhetetlen, és 0 W-tal számít |
 | `shellyPollIntervalMs` | `15000` | `Shelly.GetStatus` lekérdezés MQTT RPC-n; `0` = csak az eszköz saját üzenetei |
+| `tasmotaPollIntervalMs` | `10000` | Tasmota `Status 10` lekérdezés; `0` = csak a `TelePeriod` üzenetek (a Tasmota alapból 300 s-onként küld, ilyenkor a mérőnél `staleAfterMs` is kell) |
 | `energy.enabled` | `true` | Energiaösszesítés be/ki |
 | `energy.sampleIntervalMs` | `1000` | Mintavétel az integráláshoz (ms) |
 | `energy.flushIntervalMs` | `60000` | Adatbázisba írás (ms); leálláskor is ír |
@@ -60,12 +61,15 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | `sources` | `[]` | Áramforrások (egyelőre csak Fronius GEN24) |
 | `consumers` | `[]` | Mért fogyasztók |
 
+**Fázisátrendezés:** háromfázisú mérőnél a `phaseMap` adja meg, hogy a mérő 1., 2. és 3. fázisa a házban melyik fázis, pl. `phaseMap: [L2, L3, L1]`. Ha nincs megadva, a sorrend L1, L2, L3. Minden háromfázisú mérőtípusra érvényes (Fronius mérő és inverter, Shelly 3EM, Gen1 3EM, Tasmota), az ábrára és az energiaösszesítésre is.
+
 **Minden mérőnél:** `id` (egyedi; a `rest` foglalt), `name`, `type`, `phases` (`1` vagy `3`), egyfázisúnál `phase` (`L1`/`L2`/`L3`), szükség esetén `invert: true`, ha a mérő fordítva mér, és `staleAfterMs`, ha az adott mérőnél más elavulási idő kell (Gen1-nél alapból 90 000, mert csak kb. 30 s-onként küld).
 
 **Gen1 vagy Gen2+?** A Gen1 eszközök `shellies/<id>/…` topicokra küldenek, a Gen2/3/4 eszközök `<előtag>/status/…` és `<előtag>/events/rpc` topicokra. A `http://<eszköz-IP>/shelly` válaszában a Gen2+ eszközöknél van `"gen"` mező, a Gen1-nél nincs.
 
 | `type` | Eszköz | Szerep | Saját mezők |
 | --- | --- | --- | --- |
+| `tasmota` | Tasmota energiamérő (Sonoff POW, Athom, PZEM, ADE7953…) | főmérő, fogyasztó | `topic` (az eszköz *Topic* beállítása), `fullTopic` (alap: `%prefix%/%topic%/`), `channel` (alap: `0`; többcsatornás eszköznél a `Power` tömb eleme); háromfázisúnál a `Power` tömb első három eleme = a mérő 1–3. fázisa |
 | `shelly-gen1` | Shelly Gen1 (1PM, Plug S, EM, 3EM…), `shellies/…` topicok | főmérő, fogyasztó | `topicPrefix` (teljes, pl. `shellies/shelly-power-1`), `meter`: `relay` (alap) vagy `emeter`, `channel` (alap: `0`); háromfázisú csak `emeter` lehet (`emeter/0..2` = L1..L3) |
 | `shelly-gen2` | Shelly Gen2/3/4 egycsatornás mérés (1PM, 2PM, Plus Plug, PM Mini, Pro EM…) | főmérő, fogyasztó | `topicPrefix`, `component`: `switch:N` (alap: `switch:0`), `pm1:N` vagy `em1:N` |
 | `shelly-3em-gen3` | Shelly 3EM-63T Gen3 | főmérő, fogyasztó | `topicPrefix`, `profile`: `triphase` (`em:0`, alap) vagy `monophase` (`em1:0..2` = L1..L3) |
@@ -103,6 +107,8 @@ A backend a pillanatképekből számolja az energiát (W × idő), és óránké
 Az elérhetetlen mérő nem számít, és a 10 s-nál hosszabb kiesést (pl. leállás) sem integrálja. A felületen az ábra fölötti választóval (Pillanatnyi, Óra, Nap, Hét, Hónap, Év) az aktuális időszak összesítése jelenik meg minden elemnél, Wh-ban, illetve kWh-ban. A főmérő energiamérleg nézetben a mérleg szerinti, 3 fázis nézetben a fázisonkénti vételezést és betáplálást mutatja.
 
 ## Adatforrások
+
+**Tasmota (MQTT).** A `FullTopic` szerint `tele/<topic>/SENSOR` (TelePeriod-onként) és `stat/<topic>/STATUS10`, mindkettőből az `ENERGY.Power` mező. A backend `tasmotaPollIntervalMs`-enként `Status 10` parancsot küld a `cmnd/<topic>/Status` topicra, így nem kell kivárni a TelePeriodot. A szimulátor Tasmota-eszközei ugyanezt a formátumot küldik.
 
 **Shelly Gen1 (MQTT).** `<előtag>/relay/<n>/power`, illetve `<előtag>/emeter/<n>/power`, egyszerű számértékkel (W). A többi topic (`energy`, `temperature` stb.) nem kell.
 

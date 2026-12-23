@@ -13,7 +13,7 @@ A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyana
 **Része**
 
 - Önálló backend (NestJS) és frontend (Angular) ugyanebben a tárolóban, az `energy-monitor/` mappában, saját npm workspace-ekkel, saját porttal és Docker-képpel. A szimulátor kódjától független.
-- Shelly Gen1 és Gen2/Gen3/Gen4 mérők olvasása MQTT-n.
+- Shelly Gen1 és Gen2/Gen3/Gen4, valamint Tasmota mérők olvasása MQTT-n.
 - Shelly 3EM-63T Gen3 (háromfázisú mérő) olvasása MQTT-n.
 - Fronius Symo/Primo GEN24 inverter és a hozzá kötött Fronius Smart Meter olvasása REST-en (Solar API v1).
 - Élő adatok küldése a frontendnek WebSocketen.
@@ -53,11 +53,16 @@ Mérőnként megadható, hogy fordítva mér (`invert: true`), pl. fordítva fel
 
 | Típus (`type`) | Eszköz | Fázis | Kapcsolat | Szerep |
 | --- | --- | --- | --- | --- |
+| `tasmota` | Tasmota energiamérő | 1 vagy 3 | MQTT | főmérő, fogyasztó |
 | `shelly-gen1` | Shelly Gen1: 1PM, Plug S, EM, 3EM stb. | 1 (EM/3EM: 3 is) | MQTT | főmérő, fogyasztó |
 | `shelly-gen2` | Shelly 1PM, 2PM, Plus Plug, PM Mini, Pro EM stb. (Gen2/3/4) | 1 | MQTT | főmérő, fogyasztó |
 | `shelly-3em-gen3` | Shelly 3EM-63T Gen3 | 3 | MQTT | főmérő, fogyasztó |
 | `fronius-meter` | Fronius Smart Meter a GEN24 inverteren át | 3 (vagy 1) | REST | főmérő |
 | `fronius-gen24` | Fronius Symo/Primo GEN24 inverter | 3 (vagy 1) | REST | forrás |
+
+**Tasmota (MQTT).** `tele/<topic>/SENSOR` és `stat/<topic>/STATUS10` (a `FullTopic` szerint, alap: `%prefix%/%topic%/`), az `ENERGY.Power` mező: egyfázisúnál szám vagy a `channel` szerinti tömbelem, háromfázisúnál a tömb első három eleme. `tasmotaPollIntervalMs`-enként (alap: 10 s) `Status 10` parancs a `cmnd/<topic>/Status` topicra.
+
+**Fázisátrendezés.** Háromfázisú mérőnél a `phaseMap` (pl. `[L2, L3, L1]`) adja meg, hogy a mérő 1–3. fázisa a házban melyik fázis; alapból L1, L2, L3. Központilag, a mért érték beérkezésekor alkalmazza, így minden háromfázisú mérőtípusra, az ábrára és az összesítésre is érvényes.
 
 **Shelly Gen1 (MQTT).** A `<előtag>/relay/<n>/power` (relés eszközök) vagy `<előtag>/emeter/<n>/power` (EM, 3EM) topicon érkező számérték. A `topicPrefix` a teljes előtag (pl. `shellies/shelly-power-1`). Háromfázisú mérés csak emeterrel lehet: `emeter/0..2` = L1..L3. A Gen1 csak kb. 30 s-onként küld, ezért nála az elavulási idő alapból 90 s (mérőnként felülírható: `staleAfterMs`).
 
@@ -81,7 +86,7 @@ Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külö
 | Az. | Követelmény |
 | --- | --- |
 | E-01 | A backend induláskor beolvassa a konfigurációs fájlt (YAML). Hibás fájlnál nem indul el, és egyszerre kiírja az összes hibát (melyik mérő, melyik mező). |
-| E-02 | A konfiguráció megadja az MQTT-brokert, a központi mérőt (pontosan egy), az áramforrásokat (0..n) és a fogyasztókat (0..n). Mérőnként: azonosító, név, típus, fázisszám (1 vagy 3), egyfázisúnál a fázis (L1/L2/L3), valamint a típus saját adatai (Shelly: topic-előtag, komponens; Fronius: cím, eszközazonosító, lekérdezési időköz). |
+| E-02 | A konfiguráció megadja az MQTT-brokert, a központi mérőt (pontosan egy), az áramforrásokat (0..n) és a fogyasztókat (0..n). Mérőnként: azonosító, név, típus, fázisszám (1 vagy 3), egyfázisúnál a fázis (L1/L2/L3), háromfázisúnál opcionálisan a fázisátrendezés (`phaseMap`), valamint a típus saját adatai (Shelly: topic-előtag, komponens; Fronius: cím, eszközazonosító, lekérdezési időköz). |
 | E-03 | Az MQTT-kapcsolat adatai környezeti változóval felülírhatók (`MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_PASSWORD_FILE`). |
 | E-04 | A backend egyetlen MQTT-kapcsolaton figyeli a Shelly mérőket, megszakadás után magától újracsatlakozik. |
 | E-05 | A backend REST-en, a konfigurációban eszközönként megadott időközönként lekérdezi a Fronius eszközöket; a sikertelen lekérdezést naplózza (ismétlődő hibát csak egyszer), és tovább próbálkozik. |
@@ -181,6 +186,7 @@ consumers:
 - **Fronius minta.** A Smart Meter és a `3PInverterData` válasza valódi eszközről ellenőrizve. A `GetPowerFlowRealtimeData` a dokumentáció szerint feldolgozva; egy valódi válasz még jól jönne az ellenőrzéshez.
 - **Akkumulátor.** Ha az inverter jelent akkuadatot (`P_Akku`, `SOC`), külön csomópontként jelenik meg az inverter mellett, töltés/kisütés iránnyal és töltöttséggel.
 - **Energiatárolás.** SQLite (`better-sqlite3`, mint a szimulátorban); InfluxDB később, ha kell.
+- **Tasmota és fázisátrendezés.** 2026-12-23: `tasmota` típus és `phaseMap`.
 - **Shelly Gen1.** 2026-12-23: felvéve `shelly-gen1` típusként (relé és emeter).
 - **Áramforrások.** Egyelőre csak Fronius GEN24 inverter vehető fel forrásként; más forrás (pl. Shelly-vel mért erkélyes napelem) később.
 - **Negatív „egyéb”.** Fázisonként 0-ra vágjuk.

@@ -1,8 +1,8 @@
-import { parseEnergyConfig } from '../../config/energy-config.js';
-import { EnergyState } from '../../energy/energy-state.service.js';
-import { ShellyMqttService } from './shelly-mqtt.service.js';
+import { parseEnergyConfig } from '../config/energy-config.js';
+import { EnergyState } from '../energy/energy-state.service.js';
+import { MqttMetersService } from './mqtt-meters.service.js';
 
-describe('ShellyMqttService üzenetfeldolgozás', () => {
+describe('MqttMetersService üzenetfeldolgozás', () => {
   // Valódi Shelly Plus 2PM üzenetek egyéni MQTT-előtaggal.
   const config = parseEnergyConfig({
     grid: { id: 'main', type: 'fronius-meter', host: 'http://h' },
@@ -20,7 +20,7 @@ describe('ShellyMqttService üzenetfeldolgozás', () => {
 
   it('a status/switch:0 és az events/rpc NotifyStatus üzenetből olvas', () => {
     const state = new EnergyState(config);
-    const service = new ShellyMqttService(config, state);
+    const service = new MqttMetersService(config, state);
 
     service.onMessage(
       'haloszoba-klima/events/rpc',

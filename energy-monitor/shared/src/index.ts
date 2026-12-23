@@ -24,7 +24,8 @@ export type MeterType =
   | 'shelly-gen2'
   | 'shelly-3em-gen3'
   | 'fronius-meter'
-  | 'fronius-gen24';
+  | 'fronius-gen24'
+  | 'tasmota';
 
 export type NodeKind = 'grid' | 'source' | 'consumer' | 'rest';
 
