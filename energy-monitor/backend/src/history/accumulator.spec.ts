@@ -18,6 +18,7 @@ function node(
     meterType: null,
     phases: 3,
     phase: null,
+    icon: null,
     power,
     total: power[0] + power[1] + power[2],
     online: true,

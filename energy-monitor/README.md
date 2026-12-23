@@ -61,6 +61,8 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | `sources` | `[]` | Áramforrások (egyelőre csak Fronius GEN24) |
 | `consumers` | `[]` | Mért fogyasztók |
 
+**Ikonok:** minden mérőnél megadható egy `icon`, ami az ábrán a doboz ikonja lesz. Lehet beépített név: `klima`, `hoszivattyu`, `mosogep`, `mosogatogep`, `szaritogep`, `hutogep`, `lampa`, `autotolto`, `bojler`, `fozolap`, `suto`, `tv`, `szamitogep`, `router`, `ventilator`, `medence`, `dugalj`. Lehet bármely [Bootstrap Icons](https://icons.getbootstrap.com/) ikon is `bi-` előtaggal, pl. `icon: bi-cup-hot`. A klíma, a hőszivattyú, a mosógép, a mosogatógép, a szárítógép, a hűtő és a sütő saját rajz, mert ezek nincsenek a Bootstrap Icons készletben; a többi a Bootstrap Icons (MIT licenc) ikonja. Ha nincs megadva, a fogyasztó egy dugalj ikont kap.
+
 **Fázisátrendezés:** háromfázisú mérőnél a `phaseMap` adja meg, hogy a mérő 1., 2. és 3. fázisa a házban melyik fázis, pl. `phaseMap: [L2, L3, L1]`. Ha nincs megadva, a sorrend L1, L2, L3. Minden háromfázisú mérőtípusra érvényes (Fronius mérő és inverter, Shelly 3EM, Gen1 3EM, Tasmota), az ábrára és az energiaösszesítésre is.
 
 **Minden mérőnél:** `id` (egyedi; a `rest` foglalt), `name`, `type`, `phases` (`1` vagy `3`), egyfázisúnál `phase` (`L1`/`L2`/`L3`), szükség esetén `invert: true`, ha a mérő fordítva mér, és `staleAfterMs`, ha az adott mérőnél más elavulási idő kell (Gen1-nél alapból 90 000, mert csak kb. 30 s-onként küld).

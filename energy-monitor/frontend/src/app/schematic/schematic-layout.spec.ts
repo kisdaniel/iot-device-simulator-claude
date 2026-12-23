@@ -1,9 +1,11 @@
-import type {
-  EnergyNode,
-  EnergySnapshot,
-  EnergySummary,
-  PhaseValues,
+import {
+  type EnergyNode,
+  type EnergySnapshot,
+  type EnergySummary,
+  ICON_PRESETS,
+  type PhaseValues,
 } from '@energy-monitor/shared';
+import { resolveIcon } from './icons';
 import {
   buildLayout,
   busSegmentFlows,
@@ -28,6 +30,7 @@ function node(
     meterType: null,
     phases: 3,
     phase: null,
+    icon: null,
     power,
     total: power[0] + power[1] + power[2],
     online: true,
@@ -242,5 +245,27 @@ describe('összesítő nézet (energia)', () => {
       'töltés 1,20 kWh',
     ]);
     expect(layout.wires.find((w) => w.id === 'boiler-drop-0')!.label).toBe('5,00 kWh');
+  });
+});
+
+describe('ikonok', () => {
+  it('a konfigurált ikon kerül a dobozra, enélkül az alapértelmezett', () => {
+    const withIcon = {
+      ...snapshot,
+      consumers: [{ ...snapshot.consumers[0], icon: 'mosogep' }],
+    };
+    const boxes = buildLayout(withIcon, 1).boxes;
+    expect(boxes.find((b) => b.id === 'boiler')?.icon).toBe('mosogep');
+    expect(boxes.find((b) => b.kind === 'rest')?.icon).toBe('bi-question-circle');
+    expect(boxes.find((b) => b.kind === 'inverter')?.icon).toBe('bi-cpu');
+  });
+
+  it('resolveIcon: saját rajz, beépített karakter, és minden beépített név feloldható', () => {
+    expect(resolveIcon('mosogep').kind).toBe('svg');
+    expect(resolveIcon('lampa')).toEqual({ kind: 'glyph', char: '\uF46B' });
+    for (const name of ICON_PRESETS) {
+      const icon = resolveIcon(name);
+      expect(icon.kind === 'svg' ? icon.paths.length : icon.char.length).toBeGreaterThan(0);
+    }
   });
 });

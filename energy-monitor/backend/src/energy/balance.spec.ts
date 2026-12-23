@@ -8,7 +8,13 @@ const config = parseEnergyConfig({
   sources: [{ id: 'inv', type: 'fronius-gen24', host: 'http://h' }],
   consumers: [
     { id: 'boiler', type: 'shelly-gen2', phase: 'L1', topicPrefix: 'a' },
-    { id: 'tv', type: 'shelly-gen2', phase: 'L2', topicPrefix: 'b' },
+    {
+      id: 'tv',
+      type: 'shelly-gen2',
+      phase: 'L2',
+      topicPrefix: 'b',
+      icon: 'tv',
+    },
   ],
 });
 const NOW = 1_000_000;
@@ -34,6 +40,8 @@ describe('buildSnapshot', () => {
     expect(snap.grid.total).toBe(-200);
     expect(snap.sources[0].inverter?.pv).toBe(3200);
     expect(snap.consumers.every((c) => c.online)).toBe(true);
+    expect(snap.consumers.map((c) => c.icon)).toEqual([null, 'tv']);
+    expect(snap.rest.icon).toBeNull();
   });
 
   it('a negatív nem mért részt fázisonként 0-ra vágja', () => {

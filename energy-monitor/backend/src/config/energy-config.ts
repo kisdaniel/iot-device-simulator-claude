@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import {
   HOUSE_NODE_ID,
+  ICON_PRESETS,
+  isValidIcon,
   type MeterType,
   PHASE_IDS,
   type PhaseCount,
@@ -25,6 +27,8 @@ interface MeterBase {
    * (pl. [L2, L3, L1]); null = azonos (L1, L2, L3).
    */
   phaseMap: [PhaseId, PhaseId, PhaseId] | null;
+  /** Egyedi ikon az ábrán (ICON_PRESETS név vagy bi-…); null = alapértelmezett. */
+  icon: string | null;
 }
 
 /**
@@ -261,6 +265,15 @@ function defaultPhases(type: MeterType): PhaseCount {
     : 3;
 }
 
+function parseIcon(r: Reader, raw: Raw, path: string): string | null {
+  const icon = r.optStr(raw, 'icon', path);
+  if (icon !== null && !isValidIcon(icon))
+    r.problems.push(
+      `${path}.icon: beépített név (${ICON_PRESETS.join(', ')}) vagy Bootstrap Icons név bi- előtaggal (pl. bi-cup-hot); ez érkezett: "${icon}"`,
+    );
+  return icon;
+}
+
 function parsePhaseMap(
   r: Reader,
   raw: Raw,
@@ -336,6 +349,7 @@ function parseMeter(
           : null
         : r.int(raw, 'staleAfterMs', path, 30_000, 1000, 3_600_000),
     phaseMap: parsePhaseMap(r, raw, path, phases),
+    icon: parseIcon(r, raw, path),
   };
 
   switch (type) {
