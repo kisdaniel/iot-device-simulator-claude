@@ -9,3 +9,5 @@ data/
 coverage/
 .env
 .DS_Store
+# Az energiamonitor helyi (valódi eszközöket tartalmazó) konfigurációja
+energy-monitor/config/energy.yaml

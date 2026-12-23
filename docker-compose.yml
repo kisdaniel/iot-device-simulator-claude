@@ -37,6 +37,26 @@ services:
       - simulator-data:/data
       # - ./config:/config:ro
 
+  # Energiamonitor (külön alkalmazás): docker compose --profile energy up --build
+  # Előtte: cp energy-monitor/config/energy.example.yaml energy-monitor/config/energy.yaml
+  energy-monitor:
+    image: energy-monitor:latest
+    build:
+      context: .
+      dockerfile: energy-monitor/Dockerfile
+    profiles: [energy]
+    restart: unless-stopped
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    ports:
+      - "3100:3100"
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      ENERGY_CONFIG: /config/energy.yaml
+    volumes:
+      - ./energy-monitor/config:/config:ro
+
 volumes:
   mosquitto-data:
   simulator-data:
