@@ -1,0 +1,154 @@
+# Energiamonitor – rövid specifikáció
+
+Állapot: 2026-12-23
+
+## Cél
+
+Egy kis, önálló alkalmazás, amely élőben mutatja, mennyit vételez vagy táplál be a ház a hálózatból, mennyit termel az inverter, és mennyit fogyasztanak a mért fogyasztók. Egy sematikus „vezetékezési” ábrán látszik, merre folyik az energia, egy- vagy háromfázisú nézetben.
+
+A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyanazokat az MQTT-üzeneteket küldik, mint a valódiak, így az energiamonitor hardver nélkül is kipróbálható.
+
+## Hatókör
+
+**Része**
+
+- Önálló backend (NestJS) és frontend (Angular) ugyanebben a tárolóban, az `energy-monitor/` mappában, saját npm workspace-ekkel, saját porttal és Docker-képpel. A szimulátor kódjától független.
+- Shelly Gen2/Gen3/Gen4 mérők olvasása MQTT-n.
+- Shelly 3EM-63T Gen3 (háromfázisú mérő) olvasása MQTT-n.
+- Fronius Symo/Primo GEN24 inverter és a hozzá kötött Fronius Smart Meter olvasása REST-en (Solar API v1).
+- Élő adatok küldése a frontendnek WebSocketen.
+- Sematikus energiafolyam-ábra egy- és háromfázisú nézettel.
+
+**Nem része**
+
+- Előzmények tárolása, grafikonok időben, energiaszámlálók (kWh). Csak pillanatnyi teljesítmény (W) van.
+- Vezérlés (kapcsolás, inverterbeállítás).
+- Shelly Gen1 eszközök, más gyártók mérői.
+- Felhasználókezelés: a felület csak megbízható hálózatra való.
+- A konfiguráció szerkesztése a felületről: csak fájlból jön.
+
+## Fogalmak és előjelek
+
+Minden érték watt (W), fázisonként (L1, L2, L3).
+
+| Csomópont | Mi ez | Pozitív érték jelentése |
+| --- | --- | --- |
+| Hálózat (főmérő) | A betáplálási ponton lévő központi mérő | Vételezés a hálózatból (negatív = betáplálás) |
+| Áramforrás | Fronius GEN24 inverter (AC kimenet) | Termelés (negatív = az inverter fogyaszt, pl. hálózatról tölti az akkut) |
+| Fogyasztó | Shelly mérővel mért áramkör | Fogyasztás |
+| Egyéb (nem mért) | Számolt érték | A mért fogyasztókkal nem lefedett fogyasztás |
+
+**Mérleg fázisonként:**
+
+```text
+ház fogyasztása = hálózat + források összege
+egyéb (nem mért) = max(0, ház fogyasztása − mért fogyasztók összege)
+```
+
+A nem mért rész fázisonként legalább 0: a mérési pontatlanságból adódó negatív eltérés nem jelenik meg.
+
+Mérőnként megadható, hogy fordítva mér (`invert: true`), pl. fordítva felszerelt áramváltónál.
+
+## Támogatott mérők
+
+| Típus (`type`) | Eszköz | Fázis | Kapcsolat | Szerep |
+| --- | --- | --- | --- | --- |
+| `shelly-gen2` | Shelly 1PM, 2PM, Plus Plug, PM Mini, Pro EM stb. (Gen2/3/4) | 1 | MQTT | főmérő, fogyasztó |
+| `shelly-3em-gen3` | Shelly 3EM-63T Gen3 | 3 | MQTT | főmérő, fogyasztó |
+| `fronius-meter` | Fronius Smart Meter a GEN24 inverteren át | 3 (vagy 1) | REST | főmérő |
+| `fronius-gen24` | Fronius Symo/Primo GEN24 inverter | 3 (vagy 1) | REST | forrás |
+
+**Shelly (MQTT).** A mért komponens megadható: `switch:N` és `pm1:N` esetén az `apower`, `em1:N` esetén az `act_power` mezőt olvassa; a 3EM-63T `em:0` komponenséből az `a/b/c_act_power` mezőket, monofázisú profilban az `em1:0..2` komponenseket L1..L3-ként. Adatforrások:
+
+- `<előtag>/status/<komponens>`: teljes komponensállapot;
+- `<előtag>/events/rpc`: `NotifyStatus` és `NotifyFullStatus` értesítések;
+- időközönként `Shelly.GetStatus` kérés az `<előtag>/rpc` topicra; a válasz a `<clientId>/rpc` topicon jön. Így az az eszköz is mér, amelyen az állapotüzenetek ki vannak kapcsolva.
+
+Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külön fogyasztó).
+
+**Fronius (REST, Solar API v1).**
+
+- Smart Meter: `GetMeterRealtimeData.cgi?Scope=System` → a `Body.Data.<deviceId>` bejegyzés `PowerReal_P_Phase_1..3` mezői (pozitív = vételezés, `Meter_Location_Current: 0` = betáplálási pont). Valódi GEN24 + Smart Meter TS 65A-3 válasszal ellenőrizve.
+- Inverter: `GetPowerFlowRealtimeData.fcgi` → az inverter AC teljesítménye (`Inverters.<n>.P`), a napelem DC teljesítménye (`P_PV`), az akku teljesítménye (`P_Akku`) és töltöttsége (`SOC`).
+- Az inverter csak összteljesítményt ad, ezért a fázisokra a `GetInverterRealtimeData.cgi?Scope=Device&DeviceId=<n>&DataCollection=3PInverterData` fázisonkénti U·I (`UAC_Lx` · `IAC_Lx`, `{Value, Unit}` alakban) arányában osztjuk szét; ha az nem érhető el, egyenlően. Valódi válasszal ellenőrizve.
+- Minden HTTP lekérdezés időzítése a konfigurációból jön, eszközönként: `pollIntervalMs` a mérő, ill. az inverter teljesítményének lekérdezése (alap: 2 s), `phaseWeightsIntervalMs` az inverter fázisarányáé (alap: 20 s; 0 = nincs, egyenlő elosztás), `timeoutMs` egy kérés időkorlátja (alap: 1,5 s). Amíg egy kérés fut, a következő kimarad.
+
+## Funkcionális követelmények
+
+| Az. | Követelmény |
+| --- | --- |
+| E-01 | A backend induláskor beolvassa a konfigurációs fájlt (YAML). Hibás fájlnál nem indul el, és egyszerre kiírja az összes hibát (melyik mérő, melyik mező). |
+| E-02 | A konfiguráció megadja az MQTT-brokert, a központi mérőt (pontosan egy), az áramforrásokat (0..n) és a fogyasztókat (0..n). Mérőnként: azonosító, név, típus, fázisszám (1 vagy 3), egyfázisúnál a fázis (L1/L2/L3), valamint a típus saját adatai (Shelly: topic-előtag, komponens; Fronius: cím, eszközazonosító, lekérdezési időköz). |
+| E-03 | Az MQTT-kapcsolat adatai környezeti változóval felülírhatók (`MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_PASSWORD_FILE`). |
+| E-04 | A backend egyetlen MQTT-kapcsolaton figyeli a Shelly mérőket, megszakadás után magától újracsatlakozik. |
+| E-05 | A backend REST-en, a konfigurációban eszközönként megadott időközönként lekérdezi a Fronius eszközöket; a sikertelen lekérdezést naplózza (ismétlődő hibát csak egyszer), és tovább próbálkozik. |
+| E-06 | Ha egy mérőtől `staleAfterMs` ideig (alap: 30 s) nem jön adat, elérhetetlennek számít, és 0 W-tal szerepel a mérlegben. A felület jelzi. |
+| E-07 | A backend a `/ws` WebSocket végponton csatlakozáskor azonnal, majd `publishIntervalMs`-enként (alap: 1 s) küldi a pillanatképet: minden mérő fázisonkénti és összteljesítménye, elérhetősége, a ház fogyasztása, a nem mért rész, az inverter napelem- és akkuadatai, az MQTT-kapcsolat állapota. |
+| E-08 | Ugyanez a pillanatkép REST-en is lekérhető (`GET /api/snapshot`); állapotjelzés: `GET /api/health`. |
+| E-09 | A frontend egy oldalon sematikus ábrát mutat: hálózat → főmérő → elosztó gyűjtősín; a sínre felülről az áramforrások (akkuval, ha van), alulról a fogyasztók és az „Egyéb (nem mért)” csatlakozik. |
+| E-10 | A vezetékeken animáció mutatja az energia irányát; a sebesség a teljesítménnyel nő, 0 W-nál nincs mozgás. A vezeték mellett a teljesítmény látszik. A gyűjtősín szakaszain is a valós irány látszik (pl. betáplálásnál a hálózat felé). |
+| E-11 | A nézet egy kapcsolóval vált egy- és háromfázisú között. Egyfázisú nézetben a fázisok összege látszik egy vezetéken. Háromfázisú nézetben a sín és a háromfázisú mérők vezetéke három külön, fázisszínnel jelölt vonal; az egyfázisú fogyasztó a saját fázisa vonalára csatlakozik. A választás böngészőben megmarad. |
+| E-12 | A fejlécben összesítő látszik: hálózat (vételezés/betáplálás), termelés, ház fogyasztása, nem mért fogyasztás, valamint a backend és az MQTT kapcsolat állapota. A WebSocket megszakadása után a frontend magától újracsatlakozik. |
+| E-13 | Fejlesztéshez egy mock szkript indítható, amely beépített MQTT brokert és ál-Fronius REST szervert futtat változó értékekkel, így az egész valódi eszköz nélkül kipróbálható. |
+
+## Nem funkcionális követelmények
+
+| Az. | Követelmény |
+| --- | --- |
+| EN-01 | A mért érték változásától a felületig legfeljebb `publishIntervalMs` + 200 ms telik el (Fronius esetén + a lekérdezési időköz). |
+| EN-02 | Legalább 50 mérő egy ábrán; sok fogyasztónál az ábra vízszintesen görgethető. |
+| EN-03 | Egy paranccsal indul Dockerben; a backend szolgálja ki a frontendet is (alap port: 3100). |
+| EN-04 | Új mérőtípus új feldolgozóval vehető fel, a mérleg és a felület módosítása nélkül. |
+| EN-05 | Tesztek: egységtesztek a feldolgozókra (Shelly, Fronius), a konfiguráció ellenőrzésére és a mérlegre; e2e teszt memóriabeli brokerrel és ál-Fronius szerverrel. |
+
+## Konfiguráció (minta)
+
+```yaml
+mqtt:
+  url: mqtt://localhost:1883
+  clientId: energy-monitor
+publishIntervalMs: 1000
+staleAfterMs: 30000
+shellyPollIntervalMs: 15000   # 0 = nincs lekérdezés
+
+grid:
+  id: main
+  name: Főmérő
+  type: fronius-meter
+  phases: 3
+  host: http://192.168.1.101
+  deviceId: 0
+  pollIntervalMs: 2000
+
+sources:
+  - id: inverter
+    name: Fronius Symo GEN24
+    type: fronius-gen24
+    phases: 3
+    host: http://192.168.1.101
+    deviceId: 1
+    pollIntervalMs: 2000          # teljesítmény, akku
+    phaseWeightsIntervalMs: 20000 # fázisarány; 0 = egyenlő elosztás
+
+consumers:
+  - id: boiler
+    name: Bojler
+    type: shelly-gen2
+    phases: 1
+    phase: L1
+    topicPrefix: shelly1pmg3-a8032abe54dc
+    component: switch:0
+  - id: heatpump
+    name: Hőszivattyú
+    type: shelly-3em-gen3
+    phases: 3
+    topicPrefix: shelly3em63g3-a0b1c2d3e4f6
+```
+
+## Döntések
+
+- **Hely.** Ebben a tárolóban, az `energy-monitor/` mappában (`shared`, `backend`, `frontend` workspace-ek, saját Docker-kép). A commitok hatóköre: `energy`.
+- **Fronius minta.** A Smart Meter és a `3PInverterData` válasza valódi eszközről ellenőrizve. A `GetPowerFlowRealtimeData` a dokumentáció szerint feldolgozva; egy valódi válasz még jól jönne az ellenőrzéshez.
+- **Akkumulátor.** Ha az inverter jelent akkuadatot (`P_Akku`, `SOC`), külön csomópontként jelenik meg az inverter mellett, töltés/kisütés iránnyal és töltöttséggel.
+- **Áramforrások.** Egyelőre csak Fronius GEN24 inverter vehető fel forrásként; más forrás (pl. Shelly-vel mért erkélyes napelem) később.
+- **Negatív „egyéb”.** Fázisonként 0-ra vágjuk.
