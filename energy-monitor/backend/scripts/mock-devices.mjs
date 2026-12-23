@@ -167,6 +167,53 @@ function shellyMeters() {
   );
 }
 
+/** Tasmota mérők (a konfiguráció type: tasmota bejegyzései). */
+function tasmotaMeters() {
+  const list = consumers.map((c) => ({
+    meter: c,
+    power: () => state.consumers.get(c.id) ?? [0, 0, 0],
+  }));
+  if (grid?.type === 'tasmota')
+    list.push({ meter: grid, power: () => state.grid });
+  return list.filter((m) => m.meter.type === 'tasmota');
+}
+
+function tasmotaTopic(meter, prefix, command) {
+  const full = String(meter.fullTopic ?? '%prefix%/%topic%/');
+  return (
+    (full.endsWith('/') ? full : `${full}/`)
+      .replace('%prefix%', prefix)
+      .replace('%topic%', meter.topic) + command
+  );
+}
+
+/** Az ENERGY blokk: egyfázisúnál Power szám, háromfázisúnál tömb (a mérő saját sorrendjében). */
+function tasmotaSensor(meter, power) {
+  const r = (v) => Math.round(v);
+  let p = power;
+  // A phaseMap fordítottja: a mérő i. fázisa = a ház phaseMap[i] fázisa.
+  if (meter.phases === 3 && Array.isArray(meter.phaseMap))
+    p = meter.phaseMap.map((ph) => power[PHASES.indexOf(ph)]);
+  const total = p.reduce((a, b) => a + b, 0);
+  return {
+    Time: new Date().toISOString().slice(0, 19),
+    ENERGY: {
+      Total: 12.345,
+      Today: 0.5,
+      Power: meter.phases === 3 ? p.map(r) : r(total),
+      Voltage: meter.phases === 3 ? [231, 233, 229] : 231,
+    },
+  };
+}
+
+function publishTasmota() {
+  for (const { meter, power } of tasmotaMeters())
+    client.publish(
+      tasmotaTopic(meter, 'tele', 'SENSOR'),
+      JSON.stringify(tasmotaSensor(meter, power())),
+    );
+}
+
 /** Gen1 eszközök: <előtag>/relay|emeter/<n>/power egyszerű számmal. */
 function publishGen1() {
   for (const { meter, power } of allShelly().filter(
@@ -306,7 +353,15 @@ const client = connect(`mqtt://localhost:${MQTT_PORT}`, {
 });
 client.on('connect', () => {
   const prefixes = [...new Set(shellyMeters().map((m) => m.meter.topicPrefix))];
-  client.subscribe(prefixes.map((p) => `${p}/rpc`));
+  client.subscribe([
+    ...prefixes.map((p) => `${p}/rpc`),
+    ...tasmotaMeters().map(({ meter }) =>
+      tasmotaTopic(meter, 'cmnd', 'Status'),
+    ),
+  ]);
+  const tasmota = tasmotaMeters().map(({ meter }) => meter.topic);
+  if (tasmota.length)
+    console.log(`Szimulált Tasmota eszközök: ${tasmota.join(', ')}`);
   console.log(
     `Szimulált Shelly Gen2+ eszközök: ${prefixes.join(', ') || 'nincs'}`,
   );
@@ -318,6 +373,20 @@ client.on('connect', () => {
 });
 // Shelly.GetStatus válasz a kérésben megadott src/rpc topicra.
 client.on('message', (topic, payload) => {
+  // Tasmota: "Status 10" → stat/<topic>/STATUS10
+  const tasmota = tasmotaMeters().find(
+    ({ meter }) => tasmotaTopic(meter, 'cmnd', 'Status') === topic,
+  );
+  if (tasmota) {
+    if (payload.toString().trim() === '10')
+      client.publish(
+        tasmotaTopic(tasmota.meter, 'stat', 'STATUS10'),
+        JSON.stringify({
+          StatusSNS: tasmotaSensor(tasmota.meter, tasmota.power()),
+        }),
+      );
+    return;
+  }
   const prefix = topic.slice(0, -'/rpc'.length);
   try {
     const request = JSON.parse(payload.toString());
@@ -341,6 +410,7 @@ setInterval(() => {
   step();
   if (!client.connected) return;
   publishGen1();
+  publishTasmota();
   for (const prefix of new Set(
     shellyMeters().map((m) => m.meter.topicPrefix),
   )) {

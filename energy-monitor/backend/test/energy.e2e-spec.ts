@@ -81,6 +81,7 @@ describe('Energiamonitor (e2e)', () => {
 mqtt: { url: "mqtt://localhost:${mqttPort}", clientId: e2e-monitor }
 publishIntervalMs: 100
 shellyPollIntervalMs: 0
+tasmotaPollIntervalMs: 200
 grid: { id: main, name: Főmérő, type: fronius-meter, host: "http://localhost:${froniusPort}", pollIntervalMs: 500 }
 sources:
   - { id: inverter, name: GEN24, type: fronius-gen24, host: "http://localhost:${froniusPort}", pollIntervalMs: 500 }
@@ -88,6 +89,7 @@ consumers:
   - { id: boiler, name: Bojler, type: shelly-gen2, phase: L1, topicPrefix: shelly1pmg3-test, component: "switch:0" }
   - { id: hp, name: Hőszivattyú, type: shelly-3em-gen3, topicPrefix: shelly3em63g3-test }
   - { id: plug, name: Gen1 dugalj, type: shelly-gen1, phase: L2, topicPrefix: shellies/shelly-power-1 }
+  - { id: pow, name: Tasmota, type: tasmota, phase: L3, topic: tasmota_E2E }
 `,
     );
     process.env.ENERGY_CONFIG = configFile;
@@ -157,7 +159,9 @@ consumers:
     device.publish('shellies/shelly-power-1/relay/0', 'on');
     const snap = await waitFor(async () => {
       const s = await snapshot();
-      return s.consumers.every((c) => c.online) ? s : undefined;
+      return s.consumers.filter((c) => c.id !== 'pow').every((c) => c.online)
+        ? s
+        : undefined;
     });
     expect(snap.consumers[2].power).toEqual([0, 63.8, 0]);
     expect(snap.consumers[0].power).toEqual([1200.5, 0, 0]);
@@ -185,8 +189,33 @@ consumers:
       'boiler',
       'hp',
       'plug',
+      'pow',
     ]);
   });
+  it('a Tasmota eszközt "Status 10" paranccsal kérdezi le, és a válaszát feldolgozza', async () => {
+    const commands: string[] = [];
+    device.on('message', (topic, payload) => {
+      if (topic !== 'cmnd/tasmota_E2E/Status') return;
+      commands.push(payload.toString());
+      device.publish(
+        'stat/tasmota_E2E/STATUS10',
+        JSON.stringify({
+          StatusSNS: { Time: 'x', ENERGY: { Power: 87, Voltage: 230 } },
+        }),
+      );
+    });
+    await device.subscribeAsync('cmnd/tasmota_E2E/Status');
+    const snap = await waitFor(async () => {
+      const s = await snapshot();
+      const pow = s.consumers.find((c) => c.id === 'pow');
+      return pow?.online ? s : undefined;
+    });
+    expect(commands[0]).toBe('10');
+    expect(snap.consumers.find((c) => c.id === 'pow')?.power).toEqual([
+      0, 0, 87,
+    ]);
+  });
+
   it('az energiát óránként gyűjti, és időszakonként lekérdezhető', async () => {
     const history = app.get(EnergyHistoryService);
     const t = Date.now();

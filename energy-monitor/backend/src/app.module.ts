@@ -4,7 +4,7 @@ import { AppConfigModule } from './config/config.module.js';
 import { EnergyState } from './energy/energy-state.service.js';
 import { EnergyHistoryService } from './history/energy-history.service.js';
 import { FroniusService } from './meters/fronius/fronius.service.js';
-import { ShellyMqttService } from './meters/shelly/shelly-mqtt.service.js';
+import { MqttMetersService } from './meters/mqtt-meters.service.js';
 import { EnergyGateway } from './ws/energy.gateway.js';
 
 @Module({
@@ -12,7 +12,7 @@ import { EnergyGateway } from './ws/energy.gateway.js';
   controllers: [ApiController],
   providers: [
     EnergyState,
-    ShellyMqttService,
+    MqttMetersService,
     FroniusService,
     EnergyGateway,
     EnergyHistoryService,

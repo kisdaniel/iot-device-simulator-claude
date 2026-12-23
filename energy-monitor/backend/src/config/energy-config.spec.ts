@@ -125,6 +125,56 @@ describe('parseEnergyConfig', () => {
     ]);
   });
 
+  it('phaseMap: háromfázisú mérőn az L1, L2, L3 egy sorrendje', () => {
+    const config = parseEnergyConfig({
+      ...valid,
+      grid: { ...valid.grid, phaseMap: ['L2', 'L3', 'L1'] },
+    });
+    expect(config.grid.phaseMap).toEqual(['L2', 'L3', 'L1']);
+    expect(config.consumers[0].phaseMap).toBeNull();
+    expect(
+      problems({
+        ...valid,
+        grid: { ...valid.grid, phaseMap: ['L1', 'L1', 'L2'] },
+        consumers: [
+          {
+            id: 'b',
+            type: 'shelly-gen2',
+            topicPrefix: 'x',
+            phaseMap: ['L1', 'L2', 'L3'],
+          },
+        ],
+      }),
+    ).toEqual([
+      expect.stringMatching(/^grid\.phaseMap: az L1, L2, L3 egy sorrendje/),
+      expect.stringMatching(/^consumers\[0\]\.phaseMap: csak háromfázisú/),
+    ]);
+  });
+
+  it('tasmota: alapértékek és a FullTopic ellenőrzése', () => {
+    const config = parseEnergyConfig({
+      ...valid,
+      consumers: [
+        { id: 't', type: 'tasmota', topic: 'tasmota_BE54DC', phase: 'L2' },
+      ],
+    });
+    expect(config.consumers[0]).toMatchObject({
+      phases: 1,
+      phase: 'L2',
+      fullTopic: '%prefix%/%topic%/',
+      channel: 0,
+    });
+    expect(config.tasmotaPollIntervalMs).toBe(10_000);
+    expect(
+      problems({
+        ...valid,
+        consumers: [
+          { id: 't', type: 'tasmota', topic: 'x', fullTopic: 'home/%topic%' },
+        ],
+      }),
+    ).toEqual([expect.stringMatching(/^consumers\[0\]\.fullTopic:/)]);
+  });
+
   it('a központi mérő kötelező', () => {
     expect(problems({ mqtt: {} })).toContain('grid: a központi mérő kötelező');
   });

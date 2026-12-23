@@ -13,6 +13,7 @@ mqtt:
 publishIntervalMs: 1000      # ennyi ms-onként megy pillanatkép a WebSocketre
 staleAfterMs: 30000          # ennyi ms adat nélkül a mérő elérhetetlen (0 W-tal számol)
 shellyPollIntervalMs: 15000  # Shelly.GetStatus MQTT RPC-n; 0 = csak az eszköz saját üzenetei
+tasmotaPollIntervalMs: 10000 # Tasmota "Status 10"; 0 = csak a TelePeriod üzenetek (alapból 300 s!)
 
 # Energiaösszesítés: óránként, SQLite-ban (DATA_DIR/energy.sqlite; alap DATA_DIR: ./data)
 energy:
@@ -32,6 +33,7 @@ grid:
   phases: 3
   host: http://192.168.1.101  # az inverter címe
   deviceId: 0                # a Smart Meter azonosítója a Solar API-ban
+  # phaseMap: [L1, L2, L3]   # ha a mérő fázisai máshogy vannak bekötve, pl. [L2, L3, L1]
   pollIntervalMs: 2000       # a mérő lekérdezése (GetMeterRealtimeData) ennyi ms-onként
   timeoutMs: 1500            # egy HTTP kérés időkorlátja
 
@@ -58,6 +60,8 @@ sources:
 # Fogyasztók. Egyfázisú mérőnél a phase mondja meg, melyik fázisra csatlakozik a kör.
 # shelly-gen2 (Gen2/Gen3/Gen4) component: switch:N (1PM, 2PM, Plus Plug), pm1:N (PM Mini), em1:N (Pro EM, EM Gen3)
 # shelly-gen1 (shellies/... topicok): meter: relay (1PM, Plug S) vagy emeter (EM, 3EM), channel: N
+# tasmota: topic (az eszköz Topic beállítása), fullTopic (alap: %prefix%/%topic%/), channel: N
+# Háromfázisú mérőnél phaseMap: [L2, L3, L1] = a mérő 1., 2., 3. fázisa a házban L2, L3, L1
 consumers:
   - id: boiler
     name: Bojler
@@ -98,3 +102,12 @@ consumers:
     meter: relay                           # relay/<channel>/power
     channel: 0
     # staleAfterMs: 90000                  # Gen1 alapértéke: ~30 s-onként küld
+
+  - id: washer
+    name: Mosógép (Tasmota)
+    type: tasmota
+    phases: 1
+    phase: L1
+    topic: tasmota_A1B2C3        # az eszköz Topic beállítása
+    # fullTopic: '%prefix%/%topic%/'
+    # channel: 0                 # többcsatornás eszköznél a Power tömb eleme

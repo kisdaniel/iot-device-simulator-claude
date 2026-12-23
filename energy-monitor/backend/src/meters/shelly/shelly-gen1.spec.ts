@@ -3,7 +3,7 @@ import {
   type ShellyGen1MeterConfig,
 } from '../../config/energy-config.js';
 import { EnergyState } from '../../energy/energy-state.service.js';
-import { ShellyMqttService } from './shelly-mqtt.service.js';
+import { MqttMetersService } from '../mqtt-meters.service.js';
 import { ShellyGen1DeviceState } from './shelly-gen1.js';
 
 const gen1 = (meter: Record<string, unknown>) =>
@@ -65,11 +65,11 @@ describe('shelly-gen1 konfiguráció', () => {
   });
 });
 
-describe('ShellyMqttService – Gen1 üzenetek', () => {
+describe('MqttMetersService – Gen1 üzenetek', () => {
   it('a valódi Shelly Gen1 üzenetsorból a teljesítményt olvassa, a többit kihagyja', () => {
     const config = gen1({ phase: 'L3' });
     const state = new EnergyState(config);
-    const service = new ShellyMqttService(config, state);
+    const service = new MqttMetersService(config, state);
     const messages: [string, string][] = [
       ['shellies/shelly-power-1/relay/0/power', '34.54'],
       ['shellies/shelly-power-1/relay/0/energy', '70860'],
