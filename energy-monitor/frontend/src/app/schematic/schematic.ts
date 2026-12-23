@@ -1,0 +1,46 @@
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import type { EnergySnapshot } from '@energy-monitor/shared';
+import { type Box, buildLayout, flowDuration, type ViewMode, type Wire } from './schematic-layout';
+
+/** Sematikus vezetékezési ábra animált energiafolyammal. */
+@Component({
+  selector: 'app-schematic',
+  templateUrl: './schematic.html',
+  styleUrl: './schematic.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Schematic {
+  readonly snapshot = input.required<EnergySnapshot>();
+  readonly mode = input<ViewMode>(1);
+
+  protected readonly layout = computed(() => buildLayout(this.snapshot(), this.mode()));
+
+  protected flowStyle(wire: Wire): Record<string, string> | null {
+    const duration = flowDuration(wire.power);
+    if (duration === null) return null;
+    return {
+      'animation-duration': `${duration}s`,
+      'animation-direction': wire.power >= 0 ? 'normal' : 'reverse',
+    };
+  }
+
+  protected iconGlyph(box: Box): string {
+    return ICONS[box.icon] ?? '';
+  }
+
+  protected trackWire(_: number, wire: Wire): string {
+    return wire.id;
+  }
+}
+
+/** Bootstrap Icons kódpontok (a betűkészlet az SVG szövegben is használható). */
+const ICONS: Record<string, string> = {
+  'bi-lightning-charge-fill': '\uF46C',
+  'bi-speedometer2': '\uF580',
+  'bi-sun-fill': '\uF5A1',
+  'bi-cpu': '\uF2D6',
+  'bi-battery-half': '\uF187',
+  'bi-plug': '\uF4F7',
+  'bi-plug-fill': '\uF4F6',
+  'bi-question-circle': '\uF505',
+};

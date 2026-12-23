@@ -1,0 +1,118 @@
+.schematic-scroll {
+  overflow-x: auto;
+}
+
+.schematic {
+  display: block;
+  max-width: none;
+  font-family: system-ui, sans-serif;
+}
+
+.wire-base {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+
+.wire-flow {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 4 12;
+  animation-name: flow;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wire-flow {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: 0.9;
+  }
+}
+
+.wire-label {
+  font-size: 12px;
+  fill: var(--bs-secondary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.bus-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.box rect {
+  fill: var(--bs-body-bg);
+  stroke: var(--box-accent, var(--bs-border-color));
+  stroke-width: 2;
+}
+
+.box-icon {
+  font-family: bootstrap-icons;
+  font-size: 18px;
+  fill: var(--box-accent, var(--bs-body-color));
+}
+
+.box-badge {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--bs-secondary-color);
+}
+
+.box-title {
+  font-size: 12px;
+  fill: var(--bs-secondary-color);
+}
+
+.box-value {
+  font-size: 17px;
+  font-weight: 600;
+  fill: var(--bs-body-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.box-line {
+  font-size: 11px;
+  fill: var(--bs-secondary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.box-grid {
+  --box-accent: #ef4444;
+}
+.box-meter {
+  --box-accent: #f97316;
+}
+.box-pv {
+  --box-accent: #facc15;
+}
+.box-inverter {
+  --box-accent: #eab308;
+}
+.box-battery {
+  --box-accent: #34d399;
+}
+.box-consumer {
+  --box-accent: #60a5fa;
+}
+.box-rest {
+  --box-accent: #94a3b8;
+}
+
+.box.offline {
+  opacity: 0.55;
+
+  rect {
+    stroke-dasharray: 6 4;
+    stroke: var(--bs-border-color);
+  }
+}
