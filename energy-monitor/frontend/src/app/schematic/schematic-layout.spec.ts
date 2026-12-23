@@ -7,6 +7,7 @@ import type {
 import {
   buildLayout,
   busSegmentFlows,
+  consumerRows,
   energySnapshot,
   flowDuration,
   formatEnergy,
@@ -64,15 +65,51 @@ describe('flowDuration', () => {
 });
 
 describe('busSegmentFlows', () => {
-  it('a sínszakaszokon a hálózat és a betáplálások összege folyik', () => {
-    const segments = busSegmentFlows(
-      [-300, 0, 0],
-      [
-        { x: 600, inject: [-800, 0, 0] },
-        { x: 400, inject: [500, 0, 0] },
-      ],
+  it('minden szakaszon a tőle jobbra lévő csatlakozások együttes igénye folyik', () => {
+    // 500 W forrás a 400-as, 800 W fogyasztó a 600-as ponton: balról 300 W kell, középen 800 W jobbra.
+    const segments = busSegmentFlows(350, [
+      { x: 600, inject: [-800, 0, 0] },
+      { x: 400, inject: [500, 0, 0] },
+    ]);
+    expect(segments.map((s) => [s.from, s.to, s.flow[0]])).toEqual([
+      [350, 400, 300],
+      [400, 600, 800],
+    ]);
+  });
+});
+
+describe('fogyasztók több sorban', () => {
+  const many: EnergySnapshot = {
+    ...snapshot,
+    consumers: Array.from({ length: 8 }, (_, i) =>
+      node(`c${i}`, 'consumer', [100, 0, 0], { phases: 1, phase: 'L1' }),
+    ),
+  };
+
+  it('consumerRows: a szélességhez igazítva, egyenletesen oszt sorokra', () => {
+    expect(consumerRows(9, Number.POSITIVE_INFINITY)).toEqual({ rows: 1, perRow: 9 });
+    // 1100 px: (1100 − 400 − 40) / 160 = 4 hely → 9 elem 3 sorban, soronként 3.
+    expect(consumerRows(9, 1100)).toEqual({ rows: 3, perRow: 3 });
+    expect(consumerRows(3, 300)).toEqual({ rows: 2, perRow: 2 }); // legalább 2 egy sorban
+  });
+
+  it('keskeny helyen több sorba tör, gerinccel köti össze, és lefelé a lenti sorok igénye folyik', () => {
+    const layout = buildLayout(many, 1, null, 1100); // 9 elem (8 fogyasztó + egyéb) → 3 × 3
+    const rows = new Set(
+      layout.boxes.filter((b) => b.kind === 'consumer' || b.kind === 'rest').map((b) => b.y),
     );
-    expect(segments.map((s) => s.flow[0])).toEqual([-300, 200]);
+    expect(rows.size).toBe(3);
+    const trunk = layout.wires.filter((w) => w.id.startsWith('trunk-'));
+    expect(trunk.map((w) => w.id)).toEqual(['trunk-1-0', 'trunk-2-0']);
+    // Az egyéb (rest) a 3. sorban van, 1100 W: 2. sor 300 W + 3. sor 200 W + 1100 W.
+    expect(trunk.map((w) => w.power)).toEqual([1600, 1300]);
+    expect(layout.width).toBeLessThanOrEqual(1100);
+  });
+
+  it('háromfázisú nézetben a gerinc is három vonal, sávonként külön x helyen', () => {
+    const layout = buildLayout(many, 3, null, 1100);
+    const trunk = layout.wires.filter((w) => w.id.startsWith('trunk-1-'));
+    expect(trunk.map((w) => w.d.split(' ')[0])).toEqual(['M350', 'M364', 'M378']);
   });
 });
 
