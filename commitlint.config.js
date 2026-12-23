@@ -17,6 +17,7 @@ export default {
         'config',
         'docker',
         'docs',
+        'energy',
       ],
     ],
     'header-max-length': [2, 'always', 72],
