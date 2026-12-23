@@ -841,7 +841,7 @@ A tároló minden commitja a Conventional Commits 1.0.0 formátumot követi; ezt
 | `chore` | Egyéb karbantartás |
 | `revert` | Korábbi commit visszavonása |
 
-**Hatókörök.** A hatókör opcionális, de ha van, ebből a listából való: `backend`, `frontend`, `shared`, `shelly`, `tasmota`, `mqtt`, `storage`, `api`, `config`, `docker`, `docs`.
+**Hatókörök.** A hatókör opcionális, de ha van, ebből a listából való: `backend`, `frontend`, `shared`, `shelly`, `tasmota`, `mqtt`, `storage`, `api`, `config`, `docker`, `docs`, `energy` (az energiamonitor, `energy-monitor/`).
 
 **Szabályok.**
 
