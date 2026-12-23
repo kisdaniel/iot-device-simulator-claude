@@ -71,7 +71,7 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | --- | --- | --- | --- |
 | `tasmota` | Tasmota energiamérő (Sonoff POW, Athom, PZEM, ADE7953…) | főmérő, fogyasztó | `topic` (az eszköz *Topic* beállítása), `fullTopic` (alap: `%prefix%/%topic%/`), `channel` (alap: `0`; többcsatornás eszköznél a `Power` tömb eleme); háromfázisúnál a `Power` tömb első három eleme = a mérő 1–3. fázisa |
 | `shelly-gen1` | Shelly Gen1 (1PM, Plug S, EM, 3EM…), `shellies/…` topicok | főmérő, fogyasztó | `topicPrefix` (teljes, pl. `shellies/shelly-power-1`), `meter`: `relay` (alap) vagy `emeter`, `channel` (alap: `0`); háromfázisú csak `emeter` lehet (`emeter/0..2` = L1..L3) |
-| `shelly-gen2` | Shelly Gen2/3/4 egycsatornás mérés (1PM, 2PM, Plus Plug, PM Mini, Pro EM…) | főmérő, fogyasztó | `topicPrefix`, `component`: `switch:N` (alap: `switch:0`), `pm1:N` vagy `em1:N` |
+| `shelly-gen2` | Shelly Gen2/3/4 egycsatornás mérés (1PM, 2PM, Plus Plug, PM Mini, Pro EM…) | főmérő, fogyasztó | `topicPrefix`, `component`: `switch:N` (alap: `switch:0`), `cover:N` (2PM redőnymódban), `pm1:N` vagy `em1:N` |
 | `shelly-3em-gen3` | Shelly 3EM-63T Gen3 | főmérő, fogyasztó | `topicPrefix`, `profile`: `triphase` (`em:0`, alap) vagy `monophase` (`em1:0..2` = L1..L3) |
 | `fronius-meter` | Fronius Smart Meter az inverteren át | főmérő | `host`, `deviceId` (alap: `0`), `pollIntervalMs` (`2000`), `timeoutMs` (`1500`) |
 | `fronius-gen24` | Fronius Symo/Primo GEN24 | forrás | `host`, `deviceId` (alap: `1`), `pollIntervalMs` (`2000`), `timeoutMs` (`1500`), `phaseWeightsIntervalMs` (`20000`; `0` = nincs lekérdezés, egyenlő elosztás) |

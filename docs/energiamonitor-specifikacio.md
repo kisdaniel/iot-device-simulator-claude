@@ -66,7 +66,7 @@ Mérőnként megadható, hogy fordítva mér (`invert: true`), pl. fordítva fel
 
 **Shelly Gen1 (MQTT).** A `<előtag>/relay/<n>/power` (relés eszközök) vagy `<előtag>/emeter/<n>/power` (EM, 3EM) topicon érkező számérték. A `topicPrefix` a teljes előtag (pl. `shellies/shelly-power-1`). Háromfázisú mérés csak emeterrel lehet: `emeter/0..2` = L1..L3. A Gen1 csak kb. 30 s-onként küld, ezért nála az elavulási idő alapból 90 s (mérőnként felülírható: `staleAfterMs`).
 
-**Shelly Gen2+ (MQTT).** A mért komponens megadható: `switch:N` és `pm1:N` esetén az `apower`, `em1:N` esetén az `act_power` mezőt olvassa; a 3EM-63T `em:0` komponenséből az `a/b/c_act_power` mezőket, monofázisú profilban az `em1:0..2` komponenseket L1..L3-ként. Adatforrások:
+**Shelly Gen2+ (MQTT).** A mért komponens megadható: `switch:N`, `cover:N` és `pm1:N` esetén az `apower`, `em1:N` esetén az `act_power` mezőt olvassa; a 3EM-63T `em:0` komponenséből az `a/b/c_act_power` mezőket, monofázisú profilban az `em1:0..2` komponenseket L1..L3-ként. Adatforrások:
 
 - `<előtag>/status/<komponens>`: teljes komponensállapot;
 - `<előtag>/events/rpc`: `NotifyStatus` és `NotifyFullStatus` értesítések;

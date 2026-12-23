@@ -54,7 +54,7 @@ export interface ShellyGen1MeterConfig extends MeterBase {
   channel: number;
 }
 
-/** Shelly Gen2/Gen3/Gen4 egycsatornás mérés: switch:N, pm1:N vagy em1:N komponens. */
+/** Shelly Gen2/Gen3/Gen4 egycsatornás mérés: switch:N, cover:N, pm1:N vagy em1:N komponens. */
 export interface ShellyGen2MeterConfig extends MeterBase {
   type: 'shelly-gen2';
   topicPrefix: string;
@@ -159,7 +159,7 @@ const ALLOWED_TYPES: Record<MeterRole, readonly MeterType[]> = {
   consumer: ['shelly-gen1', 'shelly-gen2', 'shelly-3em-gen3', 'tasmota'],
 };
 
-const SHELLY_COMPONENT = /^(switch|pm1|em1):\d+$/;
+const SHELLY_COMPONENT = /^(switch|cover|pm1|em1):\d+$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** A számolt „nem mért fogyasztás” csomópont foglalt azonosítója. */
 export const REST_NODE_ID = 'rest';
@@ -382,7 +382,7 @@ function parseMeter(
       const component = r.str(raw, 'component', path, 'switch:0');
       if (!SHELLY_COMPONENT.test(component))
         r.problems.push(
-          `${path}.component: switch:N, pm1:N vagy em1:N alakú kell, ez érkezett: "${component}"`,
+          `${path}.component: switch:N, cover:N, pm1:N vagy em1:N alakú kell, ez érkezett: "${component}"`,
         );
       return {
         ...base,

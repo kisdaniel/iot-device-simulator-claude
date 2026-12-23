@@ -49,6 +49,27 @@ describe('ShellyDeviceState', () => {
     expect(state.power()).toEqual([0, 100, 0]);
   });
 
+  it('cover:0 (2PM redőnymódban) apower értékét olvassa', () => {
+    const state = new ShellyDeviceState({ ...pm, component: 'cover:0' });
+    // Valódi Cover.GetStatus szerkezet (Shelly Plus 2PM, redőnymód).
+    state.apply({
+      'cover:0': {
+        id: 0,
+        source: 'mqtt',
+        state: 'opening',
+        apower: 118.6,
+        voltage: 236.1,
+        current: 0.53,
+        pf: 0.93,
+        freq: 50,
+        aenergy: { total: 1203.4 },
+        current_pos: 42,
+        target_pos: 100,
+      },
+    });
+    expect(state.power()).toEqual([0, 118.6, 0]);
+  });
+
   it('em1 komponensnél az act_power mezőt olvassa, invertálva', () => {
     const state = new ShellyDeviceState({
       ...pm,
