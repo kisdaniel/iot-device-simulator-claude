@@ -1,0 +1,32 @@
+# Energiamonitor Kubernetesre (microk8s, egy géphez kötött helyi tárolóval).
+# Telepítés: microk8s kubectl apply -k energy-monitor/deploy/kubernetes
+# Előtte: energy.yaml és secret.env elkészítése (lásd README.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: energy-monitor
+
+resources:
+  - namespace.yaml
+  # - storageclass.yaml   # csak ha a fürtben még nincs local-storage StorageClass
+  - storage.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+
+# A konfiguráció módosítása után újra kell futtatni az apply-t: a név hash-e
+# megváltozik, és a Deployment magától újraindul az új beállításokkal.
+configMapGenerator:
+  - name: energy-monitor-config
+    files:
+      - energy.yaml
+
+# A jelszó-hash és a munkamenet-titok (a secret.env nincs a gitben).
+secretGenerator:
+  - name: energy-monitor-auth
+    envs:
+      - secret.env
+
+images:
+  - name: energy-monitor
+    newName: ghcr.io/kisdaniel/energy-monitor # vagy localhost:32000/energy-monitor (microk8s registry)
+    newTag: latest

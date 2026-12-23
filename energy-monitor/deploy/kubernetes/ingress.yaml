@@ -1,0 +1,27 @@
+# microk8s ingress addon (NGINX): microk8s enable ingress. Az IngressClass neve microk8s-ben "public".
+# A WebSocket (/ws) az NGINX ingressen külön beállítás nélkül működik; a hosszabb időkorlát
+# miatt nem bontja a tétlen kapcsolatot.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: energy-monitor
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: '3600'
+    nginx.ingress.kubernetes.io/proxy-send-timeout: '3600'
+spec:
+  ingressClassName: public
+  rules:
+    - host: energia.home.lan # saját név (DNS-ben vagy a hosts fájlban a gép IP-jére)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: energy-monitor
+                port:
+                  name: http
+  # HTTPS-hez (pl. cert-managerrel) – a belépési süti ilyenkor Secure lesz:
+  # tls:
+  #   - hosts: [energia.home.lan]
+  #     secretName: energy-monitor-tls

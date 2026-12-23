@@ -1,8 +1,11 @@
 # syntax=docker/dockerfile:1
 # Építés a tároló gyökeréből: docker build -f energy-monitor/Dockerfile -t energy-monitor:latest .
+# Több architektúrára (pl. Raspberry Pi 4 = linux/arm64):
+#   docker buildx build -f energy-monitor/Dockerfile --platform linux/amd64,linux/arm64 -t <registry>/energy-monitor:<tag> --push .
 
 # --- 1. lépcső: fordítás -------------------------------------------------
-FROM node:22-bookworm-slim AS build
+# A JavaScript-build platformfüggetlen, ezért a build gép saját architektúráján fut (emuláció nélkül).
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
@@ -18,7 +21,7 @@ RUN npm run build -w energy-monitor/shared \
     && npm run build -w energy-monitor/backend \
     && npm run build -w energy-monitor/frontend
 
-# --- 2. lépcső: éles függőségek (a better-sqlite3 natív moduljával) --------
+# --- 2. lépcső: éles függőségek a cél-architektúrán (better-sqlite3 natív modul) ---
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
