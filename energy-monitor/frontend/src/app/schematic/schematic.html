@@ -1,0 +1,60 @@
+@let l = layout();
+<div class="schematic-scroll">
+  <svg
+    class="schematic"
+    [attr.viewBox]="'0 0 ' + l.width + ' ' + l.height"
+    [attr.width]="l.width"
+    [attr.height]="l.height"
+    role="img"
+    aria-label="Sematikus ábra az energia áramlásáról"
+  >
+    <g class="wires">
+      @for (wire of l.wires; track wire.id) {
+        <path class="wire-base" [attr.d]="wire.d" [attr.stroke]="wire.color" />
+        @if (flowStyle(wire); as style) {
+          <path class="wire-flow" [attr.d]="wire.d" [attr.stroke]="wire.color" [style]="style" />
+        }
+        @if (wire.label) {
+          <text class="wire-label" [attr.x]="wire.labelX" [attr.y]="wire.labelY">
+            {{ wire.label }}
+          </text>
+        }
+      }
+    </g>
+
+    @for (j of l.junctions; track $index) {
+      <circle class="junction" [attr.cx]="j.x" [attr.cy]="j.y" r="4" [attr.fill]="j.color" />
+    }
+
+    @for (label of l.busLabels; track label.text) {
+      <text class="bus-label" [attr.x]="label.x" [attr.y]="label.y" [attr.fill]="label.color">
+        {{ label.text }}
+      </text>
+    }
+
+    @for (box of l.boxes; track box.id) {
+      <g
+        class="box"
+        [class]="'box box-' + box.kind"
+        [class.offline]="!box.online"
+        [attr.transform]="'translate(' + box.x + ' ' + box.y + ')'"
+      >
+        <title>{{ box.title }}</title>
+        <rect [attr.width]="box.w" [attr.height]="box.h" rx="10" />
+        <text class="box-icon" x="12" y="27">{{ iconGlyph(box) }}</text>
+        @if (box.badge) {
+          <text class="box-badge" [attr.x]="box.w - 10" y="24" text-anchor="end">
+            {{ box.badge }}
+          </text>
+        }
+        <text class="box-title" x="12" y="48">
+          {{ box.title.length > 18 ? box.title.slice(0, 17) + '…' : box.title }}
+        </text>
+        <text class="box-value" x="12" y="72">{{ box.online ? box.value : 'nincs adat' }}</text>
+        @for (line of box.lines; track $index) {
+          <text class="box-line" x="12" [attr.y]="90 + $index * 14">{{ line }}</text>
+        }
+      </g>
+    }
+  </svg>
+</div>
