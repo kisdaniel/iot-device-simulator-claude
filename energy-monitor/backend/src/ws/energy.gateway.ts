@@ -1,4 +1,9 @@
-import { ENERGY_WS_PATH, type EnergyWsMessage } from '@energy-monitor/shared';
+import type { IncomingMessage } from 'node:http';
+import {
+  ENERGY_WS_PATH,
+  type EnergyWsMessage,
+  WS_CLOSE_UNAUTHORIZED,
+} from '@energy-monitor/shared';
 import {
   Inject,
   Logger,
@@ -13,6 +18,7 @@ import {
 import { WebSocket, type Server } from 'ws';
 import { ENERGY_CONFIG } from '../config/config.module.js';
 import type { EnergyConfig } from '../config/energy-config.js';
+import { AuthService } from '../auth/auth.service.js';
 import { EnergyState } from '../energy/energy-state.service.js';
 
 /**
@@ -35,6 +41,7 @@ export class EnergyGateway
   constructor(
     @Inject(ENERGY_CONFIG) private readonly config: EnergyConfig,
     private readonly state: EnergyState,
+    private readonly auth: AuthService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -48,7 +55,11 @@ export class EnergyGateway
     if (this.timer) clearInterval(this.timer);
   }
 
-  handleConnection(client: WebSocket): void {
+  handleConnection(client: WebSocket, request: IncomingMessage): void {
+    if (!this.auth.isAuthenticatedRequest(request)) {
+      client.close(WS_CLOSE_UNAUTHORIZED, 'Belépés szükséges');
+      return;
+    }
     this.logger.debug('Új WebSocket kliens');
     this.send(client, this.message());
   }

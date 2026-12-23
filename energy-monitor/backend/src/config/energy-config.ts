@@ -9,6 +9,7 @@ import {
   type PhaseId,
 } from '@energy-monitor/shared';
 import { parse as parseYaml } from 'yaml';
+import { isPasswordHash } from '../auth/password.js';
 
 export type MeterRole = 'grid' | 'source' | 'consumer';
 
@@ -126,8 +127,20 @@ export interface EnergyStorageConfig {
   timeZone: string;
 }
 
+export interface AuthConfig {
+  /** scrypt hash (npm run hash-password); ezzel vagy a password mezővel kapcsol be a védelem. */
+  passwordHash: string | null;
+  /** Sima jelszó; csak ha nincs hash (nem javasolt, inkább Secretből AUTH_PASSWORD). */
+  password: string | null;
+  /** A belépés érvényessége (óra). */
+  sessionTtlHours: number;
+  /** A munkamenet-sütik aláírókulcsa; null = induláskor véletlen (újraindításkor ki kell lépni). */
+  sessionSecret: string | null;
+}
+
 export interface EnergyConfig {
   mqtt: MqttConfig;
+  auth: AuthConfig;
   energy: EnergyStorageConfig;
   /** Milyen gyakran megy pillanatkép a WebSocketre (ms). */
   publishIntervalMs: number;
@@ -263,6 +276,26 @@ function defaultPhases(type: MeterType): PhaseCount {
   return type === 'shelly-gen2' || type === 'shelly-gen1' || type === 'tasmota'
     ? 1
     : 3;
+}
+
+/** A jelszóbeállítások ellenőrzése (a fájlból és a környezeti változókkal felülírva is). */
+export function authProblems(auth: AuthConfig, path: string): string[] {
+  const problems: string[] = [];
+  if (auth.passwordHash && auth.password)
+    problems.push(
+      `${path}: a passwordHash és a password közül csak az egyik adható meg`,
+    );
+  if (auth.passwordHash && !isPasswordHash(auth.passwordHash))
+    problems.push(
+      `${path}.passwordHash: scrypt$… alakú hash kell; előállítása: npm run hash-password -w energy-monitor/backend`,
+    );
+  if (auth.password !== null && auth.password.length < 8)
+    problems.push(`${path}.password: legalább 8 karakter legyen`);
+  if (auth.sessionSecret !== null && auth.sessionSecret.length < 32)
+    problems.push(
+      `${path}.sessionSecret: legalább 32 karakter legyen (pl. openssl rand -hex 32)`,
+    );
+  return problems;
 }
 
 function parseIcon(r: Reader, raw: Raw, path: string): string | null {
@@ -538,8 +571,25 @@ export function parseEnergyConfig(
     timeZone,
   };
 
+  const authRaw = r.obj(root.auth ?? {}, 'auth') ?? {};
+  const auth: AuthConfig = {
+    passwordHash: r.optStr(authRaw, 'passwordHash', 'auth'),
+    password: r.optStr(authRaw, 'password', 'auth'),
+    sessionTtlHours: r.int(
+      authRaw,
+      'sessionTtlHours',
+      'auth',
+      720,
+      1,
+      24 * 366,
+    ),
+    sessionSecret: r.optStr(authRaw, 'sessionSecret', 'auth'),
+  };
+  problems.push(...authProblems(auth, 'auth'));
+
   const config: EnergyConfig = {
     mqtt,
+    auth,
     energy,
     publishIntervalMs: r.int(root, 'publishIntervalMs', '', 1000, 100, 60_000),
     staleAfterMs: r.int(root, 'staleAfterMs', '', 30_000, 1000, 3_600_000),

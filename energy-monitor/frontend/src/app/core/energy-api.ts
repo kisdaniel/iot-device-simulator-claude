@@ -1,5 +1,6 @@
-import { Injectable, type OnDestroy, signal } from '@angular/core';
+import { inject, Injectable, type OnDestroy, signal } from '@angular/core';
 import type { EnergyPeriod, EnergySummary } from '@energy-monitor/shared';
+import { Auth } from './auth';
 
 const REFRESH_MS = 10_000;
 
@@ -12,6 +13,7 @@ export class EnergyApi implements OnDestroy {
   private period: EnergyPeriod | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private request = 0;
+  private readonly auth = inject(Auth);
 
   /** Időszak választása; null = élő nézet (nincs lekérdezés). */
   select(period: EnergyPeriod | null): void {
@@ -36,6 +38,10 @@ export class EnergyApi implements OnDestroy {
     const id = ++this.request;
     try {
       const response = await fetch(`/api/energy?period=${period}`);
+      if (response.status === 401) {
+        this.auth.unauthorized();
+        return;
+      }
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { message?: string } | null;
         throw new Error(body?.message ?? `HTTP ${response.status}`);

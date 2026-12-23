@@ -1,11 +1,20 @@
-import { Injectable, type OnDestroy, signal } from '@angular/core';
-import { ENERGY_WS_PATH, type EnergySnapshot, type EnergyWsMessage } from '@energy-monitor/shared';
+import { inject, Injectable, type OnDestroy, signal } from '@angular/core';
+import {
+  ENERGY_WS_PATH,
+  type EnergySnapshot,
+  type EnergyWsMessage,
+  WS_CLOSE_UNAUTHORIZED,
+} from '@energy-monitor/shared';
+import { Auth } from './auth';
 
 export type SocketStatus = 'connecting' | 'open' | 'closed';
 
 const MAX_RETRY_MS = 10_000;
 
-/** WebSocket kapcsolat a backendhez; megszakadás után növekvő várakozással újracsatlakozik. */
+/**
+ * WebSocket kapcsolat a backendhez (start után); megszakadás után növekvő
+ * várakozással újracsatlakozik. Belépés nélküli elutasításnál (4401) megáll.
+ */
 @Injectable({ providedIn: 'root' })
 export class EnergySocket implements OnDestroy {
   readonly snapshot = signal<EnergySnapshot | null>(null);
@@ -14,16 +23,29 @@ export class EnergySocket implements OnDestroy {
   private socket: WebSocket | null = null;
   private retryMs = 500;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
-  private destroyed = false;
+  private running = false;
+  private readonly auth = inject(Auth);
 
-  constructor() {
+  /** Kapcsolódás (ha még nem fut). */
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.retryMs = 500;
     this.connect();
   }
 
-  ngOnDestroy(): void {
-    this.destroyed = true;
+  /** Kapcsolat bontása, újracsatlakozás nélkül. */
+  stop(): void {
+    this.running = false;
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.socket?.close();
+    this.socket = null;
+    this.snapshot.set(null);
+  }
+
+  ngOnDestroy(): void {
+    this.stop();
   }
 
   private connect(): void {
@@ -43,9 +65,15 @@ export class EnergySocket implements OnDestroy {
         // hibás üzenet: kihagyjuk
       }
     };
-    socket.onclose = () => {
+    socket.onclose = (event) => {
+      if (this.socket !== socket) return; // egy korábbi, már leállított kapcsolat
       this.status.set('closed');
-      if (this.destroyed) return;
+      if (event.code === WS_CLOSE_UNAUTHORIZED) {
+        this.stop();
+        this.auth.unauthorized();
+        return;
+      }
+      if (!this.running) return;
       this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
     };

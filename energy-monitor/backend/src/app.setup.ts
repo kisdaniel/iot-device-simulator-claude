@@ -10,6 +10,12 @@ export const API_PREFIX = 'api';
 /** A main.ts és a tesztek közös beállítása: előtag, WebSocket adapter. */
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX);
+  // Ingress / reverse proxy mögött a kliens IP-je és a https az X-Forwarded-* fejlécekből jön
+  // (csak magánhálózati proxyknak hiszünk, pl. a Kubernetes ingressnek).
+  const http = app.getHttpAdapter().getInstance() as {
+    set?: (key: string, value: unknown) => void;
+  };
+  http.set?.('trust proxy', 'loopback, linklocal, uniquelocal');
   app.useWebSocketAdapter(new WsAdapter(app));
   app.enableShutdownHooks();
 }

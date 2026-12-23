@@ -4,45 +4,60 @@
       ><i class="bi bi-lightning-charge me-2" aria-hidden="true"></i>Energiamonitor</span
     >
     <div class="d-flex align-items-center gap-3">
-      <div class="btn-group" role="group" aria-label="Nézet">
-        <button
-          type="button"
-          class="btn btn-sm"
-          [class.btn-primary]="mode() === 1"
-          [class.btn-outline-secondary]="mode() !== 1"
-          [attr.aria-pressed]="mode() === 1"
-          (click)="setMode(1)"
-        >
-          Energiamérleg
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm"
-          [class.btn-primary]="mode() === 3"
-          [class.btn-outline-secondary]="mode() !== 3"
-          [attr.aria-pressed]="mode() === 3"
-          (click)="setMode(3)"
-        >
-          3 fázis
-        </button>
-      </div>
-      @switch (socket.status()) {
-        @case ('open') {
-          @if (socket.snapshot()?.mqttConnected) {
-            <span class="badge text-bg-success"
-              ><i class="bi bi-broadcast me-1" aria-hidden="true"></i>Élő</span
-            >
-          } @else {
-            <span class="badge text-bg-warning" title="A backend fut, de nem éri el az MQTT brokert"
-              >MQTT nem elérhető</span
-            >
+      @if (auth.state() === 'ready') {
+        <div class="btn-group" role="group" aria-label="Nézet">
+          <button
+            type="button"
+            class="btn btn-sm"
+            [class.btn-primary]="mode() === 1"
+            [class.btn-outline-secondary]="mode() !== 1"
+            [attr.aria-pressed]="mode() === 1"
+            (click)="setMode(1)"
+          >
+            Energiamérleg
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            [class.btn-primary]="mode() === 3"
+            [class.btn-outline-secondary]="mode() !== 3"
+            [attr.aria-pressed]="mode() === 3"
+            (click)="setMode(3)"
+          >
+            3 fázis
+          </button>
+        </div>
+        @switch (socket.status()) {
+          @case ('open') {
+            @if (socket.snapshot()?.mqttConnected) {
+              <span class="badge text-bg-success"
+                ><i class="bi bi-broadcast me-1" aria-hidden="true"></i>Élő</span
+              >
+            } @else {
+              <span
+                class="badge text-bg-warning"
+                title="A backend fut, de nem éri el az MQTT brokert"
+                >MQTT nem elérhető</span
+              >
+            }
+          }
+          @case ('connecting') {
+            <span class="badge text-bg-secondary">Kapcsolódás…</span>
+          }
+          @default {
+            <span class="badge text-bg-danger">A backend nem elérhető</span>
           }
         }
-        @case ('connecting') {
-          <span class="badge text-bg-secondary">Kapcsolódás…</span>
-        }
-        @default {
-          <span class="badge text-bg-danger">A backend nem elérhető</span>
+        @if (auth.enabled() && auth.state() === 'ready') {
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            (click)="auth.logout()"
+            title="Kijelentkezés"
+          >
+            <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+            <span class="visually-hidden">Kijelentkezés</span>
+          </button>
         }
       }
     </div>
@@ -50,112 +65,159 @@
 </nav>
 
 <main class="container-fluid py-3">
-  @if (socket.snapshot()) {
-    @let f = format();
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-      <div class="btn-group" role="group" aria-label="Időszak">
-        @for (option of periods; track option.value) {
-          <button
-            type="button"
-            class="btn btn-sm"
-            [class.btn-primary]="period() === option.value"
-            [class.btn-outline-secondary]="period() !== option.value"
-            [attr.aria-pressed]="period() === option.value"
-            (click)="setPeriod(option.value)"
-          >
-            {{ option.label }}
-          </button>
-        }
-      </div>
-      @if (!isLive()) {
-        <span class="small text-body-secondary">
-          @if (since(); as from) {
-            Összesítés {{ from }} óta (10 s-onként frissül)
-          } @else if (energyApi.error(); as error) {
-            <span class="text-danger">Az összesítés nem érhető el: {{ error }}</span>
-          } @else {
-            Betöltés…
-          }
-        </span>
-      }
-    </div>
-
-    @if (summary(); as s) {
-      <div class="row g-3 mb-3">
-        <div class="col-6 col-lg">
-          <div class="card h-100">
+  @switch (auth.state()) {
+    @case ('login') {
+      <div class="row justify-content-center mt-5">
+        <div class="col-12 col-sm-8 col-md-6 col-lg-4">
+          <form class="card" (ngSubmit)="submitLogin()">
             <div class="card-body">
-              <div class="text-body-secondary small">Hálózat · {{ scope() }}</div>
-              @if (s.gridImport !== null) {
-                <div class="fs-5 fw-semibold text-danger">
-                  <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>{{ f(s.gridImport) }}
-                  <span class="small fw-normal text-body-secondary">vételezés</span>
-                </div>
-                <div class="fs-5 fw-semibold text-success">
-                  <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>{{ f(s.gridExport!) }}
-                  <span class="small fw-normal text-body-secondary">betáplálás</span>
-                </div>
-              } @else {
-                <div
-                  class="fs-4 fw-semibold"
-                  [class.text-danger]="s.grid > 1"
-                  [class.text-success]="s.grid < -1"
-                >
-                  {{ f(Math.abs(s.grid)) }}
-                </div>
-                <div class="small text-body-secondary">
-                  {{ s.grid > 1 ? 'vételezés' : s.grid < -1 ? 'betáplálás' : 'nincs áramlás' }}
-                </div>
+              <h1 class="h5 mb-3"><i class="bi bi-lock me-2" aria-hidden="true"></i>Belépés</h1>
+              <label for="password" class="form-label">Jelszó</label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                class="form-control"
+                autocomplete="current-password"
+                required
+                autofocus
+                [(ngModel)]="password"
+                [disabled]="auth.busy()"
+              />
+              @if (auth.error(); as error) {
+                <div class="text-danger small mt-2" role="alert">{{ error }}</div>
               }
+              <button
+                type="submit"
+                class="btn btn-primary w-100 mt-3"
+                [disabled]="auth.busy() || !password"
+              >
+                Belépés
+              </button>
             </div>
-          </div>
-        </div>
-        <div class="col-6 col-lg">
-          <div class="card h-100">
-            <div class="card-body">
-              <div class="text-body-secondary small">Termelés (inverter AC) · {{ scope() }}</div>
-              <div class="fs-4 fw-semibold text-warning">{{ f(s.production) }}</div>
-              <div class="small text-body-secondary">napelem: {{ f(s.pv) }}</div>
-            </div>
-          </div>
-        </div>
-        <div class="col-6 col-lg">
-          <div class="card h-100">
-            <div class="card-body">
-              <div class="text-body-secondary small">Ház fogyasztása · {{ scope() }}</div>
-              <div class="fs-4 fw-semibold">{{ f(s.house) }}</div>
-              <div class="small text-body-secondary">mért fogyasztók: {{ f(s.measured) }}</div>
-            </div>
-          </div>
-        </div>
-        <div class="col-6 col-lg">
-          <div class="card h-100">
-            <div class="card-body">
-              <div class="text-body-secondary small">Egyéb (nem mért) · {{ scope() }}</div>
-              <div class="fs-4 fw-semibold">{{ f(s.rest) }}</div>
-              <div class="small text-body-secondary">ház − mért fogyasztók</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      @if (s.offline.length) {
-        <div class="alert alert-warning py-2 small" role="status">
-          <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Nincs friss adat:
-          {{ s.offline.join(', ') }}
-        </div>
-      }
-
-      <div class="card">
-        <div class="card-body">
-          <app-schematic [snapshot]="socket.snapshot()!" [mode]="mode()" [energy]="energy()" />
+          </form>
         </div>
       </div>
     }
-  } @else {
-    <div class="text-center text-body-secondary py-5">
-      <div class="spinner-border mb-3" aria-hidden="true"></div>
-      <div>Várakozás az első mérésre…</div>
-    </div>
+    @case ('checking') {
+      <div class="text-center text-body-secondary py-5">
+        <div class="spinner-border mb-3" aria-hidden="true"></div>
+        <div>
+          {{ auth.unreachable() ? 'A backend nem érhető el, újrapróbálkozás…' : 'Kapcsolódás…' }}
+        </div>
+      </div>
+    }
+    @default {
+      @if (socket.snapshot()) {
+        @let f = format();
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <div class="btn-group" role="group" aria-label="Időszak">
+            @for (option of periods; track option.value) {
+              <button
+                type="button"
+                class="btn btn-sm"
+                [class.btn-primary]="period() === option.value"
+                [class.btn-outline-secondary]="period() !== option.value"
+                [attr.aria-pressed]="period() === option.value"
+                (click)="setPeriod(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            }
+          </div>
+          @if (!isLive()) {
+            <span class="small text-body-secondary">
+              @if (since(); as from) {
+                Összesítés {{ from }} óta (10 s-onként frissül)
+              } @else if (energyApi.error(); as error) {
+                <span class="text-danger">Az összesítés nem érhető el: {{ error }}</span>
+              } @else {
+                Betöltés…
+              }
+            </span>
+          }
+        </div>
+
+        @if (summary(); as s) {
+          <div class="row g-3 mb-3">
+            <div class="col-6 col-lg">
+              <div class="card h-100">
+                <div class="card-body">
+                  <div class="text-body-secondary small">Hálózat · {{ scope() }}</div>
+                  @if (s.gridImport !== null) {
+                    <div class="fs-5 fw-semibold text-danger">
+                      <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>{{ f(s.gridImport) }}
+                      <span class="small fw-normal text-body-secondary">vételezés</span>
+                    </div>
+                    <div class="fs-5 fw-semibold text-success">
+                      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>{{ f(s.gridExport!) }}
+                      <span class="small fw-normal text-body-secondary">betáplálás</span>
+                    </div>
+                  } @else {
+                    <div
+                      class="fs-4 fw-semibold"
+                      [class.text-danger]="s.grid > 1"
+                      [class.text-success]="s.grid < -1"
+                    >
+                      {{ f(Math.abs(s.grid)) }}
+                    </div>
+                    <div class="small text-body-secondary">
+                      {{ s.grid > 1 ? 'vételezés' : s.grid < -1 ? 'betáplálás' : 'nincs áramlás' }}
+                    </div>
+                  }
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="card h-100">
+                <div class="card-body">
+                  <div class="text-body-secondary small">
+                    Termelés (inverter AC) · {{ scope() }}
+                  </div>
+                  <div class="fs-4 fw-semibold text-warning">{{ f(s.production) }}</div>
+                  <div class="small text-body-secondary">napelem: {{ f(s.pv) }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="card h-100">
+                <div class="card-body">
+                  <div class="text-body-secondary small">Ház fogyasztása · {{ scope() }}</div>
+                  <div class="fs-4 fw-semibold">{{ f(s.house) }}</div>
+                  <div class="small text-body-secondary">mért fogyasztók: {{ f(s.measured) }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="card h-100">
+                <div class="card-body">
+                  <div class="text-body-secondary small">Egyéb (nem mért) · {{ scope() }}</div>
+                  <div class="fs-4 fw-semibold">{{ f(s.rest) }}</div>
+                  <div class="small text-body-secondary">ház − mért fogyasztók</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          @if (s.offline.length) {
+            <div class="alert alert-warning py-2 small" role="status">
+              <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Nincs friss adat:
+              {{ s.offline.join(', ') }}
+            </div>
+          }
+
+          <div class="card">
+            <div class="card-body">
+              <app-schematic [snapshot]="socket.snapshot()!" [mode]="mode()" [energy]="energy()" />
+            </div>
+          </div>
+        }
+      } @else {
+        <div class="text-center text-body-secondary py-5">
+          <div class="spinner-border mb-3" aria-hidden="true"></div>
+          <div>Várakozás az első mérésre…</div>
+        </div>
+      }
+    }
   }
 </main>
