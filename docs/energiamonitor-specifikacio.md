@@ -24,7 +24,7 @@ A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyana
 - Idősoros grafikonok (görbék). Az energia óránként összesítve tárolódik, és időszakonként (óra, nap, hét, hónap, év) jeleníthető meg.
 - Vezérlés (kapcsolás, inverterbeállítás).
 - Más gyártók mérői.
-- Felhasználókezelés: a felület csak megbízható hálózatra való.
+- Felhasználókezelés (több felhasználó, jogosultságok). Opcionálisan egyetlen jelszóval védhető (E-18).
 - A konfiguráció szerkesztése a felületről: csak fájlból jön.
 
 ## Fogalmak és előjelek
@@ -127,13 +127,22 @@ A backend a pillanatképekből számolja az energiát (W × idő → Wh), és ó
 | E-16 | A frontend az ábra fölött választót mutat: Pillanatnyi, Óra, Nap, Hét, Hónap, Év. A Pillanatnyi a mostani élő nézet. A többinél minden doboz, vezetékfelirat és összesítő kártya a kiválasztott időszak energiáját mutatja (Wh, kWh), animáció nélkül, 10 s-onként frissítve. |
 | E-17 | Összesítő nézetben a főmérő energiamérleg nézetben az energiamérleg szerinti, 3 fázis nézetben a fázisonkénti vételezés- és betáplálás-összeget mutatja, nyíllal. Az akkumulátornál a töltés és a kisütés külön látszik. |
 
+## Jelszóvédelem
+
+| Az. | Követelmény |
+| --- | --- |
+| E-18 | Opcionális jelszóvédelem: ha a konfigurációban (`auth.passwordHash` vagy `auth.password`) vagy környezeti változóban (`AUTH_PASSWORD_HASH`, `AUTH_PASSWORD`) van jelszó, az adatok (REST, WebSocket) csak belépés után érhetők el. A `/api/health` és a `/api/auth/*` nyitott. A jelszó scrypt hash-ként tárolható (`npm run hash-password`). |
+| E-19 | Belépés: aláírt (HMAC-SHA256), lejáró munkamenet-süti (HttpOnly, SameSite=Strict, HTTPS mögött Secure), alapból 30 napig. Kijelentkezés törli a sütit. Jelszócsere minden munkamenetet érvénytelenít; `sessionSecret` nélkül az újraindítás is. A belépés nélküli WebSocketet a szerver 4401-es kóddal zárja. |
+| E-20 | Ugyanarról az IP-ről 15 percen belül 10 hibás próbálkozás után a belépés a lejáratig 429-cel elutasítva. Ingress mögött a kliens IP-je az `X-Forwarded-For` fejlécből jön (csak magánhálózati proxyknak hisz). |
+| E-21 | A frontend belépőoldalt mutat, ha kell; lejárt munkamenetnél (401, 4401) visszavált rá. Bekapcsolt védelemnél kijelentkezés gomb látszik. |
+
 ## Nem funkcionális követelmények
 
 | Az. | Követelmény |
 | --- | --- |
 | EN-01 | A mért érték változásától a felületig legfeljebb `publishIntervalMs` + 200 ms telik el (Fronius esetén + a lekérdezési időköz). |
 | EN-02 | Legalább 50 mérő egy ábrán. Ha a fogyasztók nem férnek ki egy sorban, egyenletesen több sorba törnek: a főmérő utáni bal oldali függőleges gerincvezetékről minden sor saját sínt kap (3 fázis nézetben a gerinc is három, egymásba ágyazott vonal). A gerinc és a sínek szakaszain az ott ténylegesen folyó teljesítmény (az alatta, illetve tőle jobbra lévő elemek együttes igénye) látszik. Ha a források sora sem fér ki, az ábra vízszintesen görgethető. |
-| EN-03 | Egy paranccsal indul Dockerben; a backend szolgálja ki a frontendet is (alap port: 3100). |
+| EN-03 | Egy paranccsal indul Dockerben; a backend szolgálja ki a frontendet is (alap port: 3100). A kép amd64-re és arm64-re (Raspberry Pi) is elkészül (`--platform=$BUILDPLATFORM` fordítás, GitHub Actions → GHCR). Kubernetesre kész kustomize-manifestek: géphez kötött helyi kötet (PV + PVC), ConfigMap a konfigurációból, Secret a jelszóhoz, 1 példány `Recreate` stratégiával. |
 | EN-04 | Új mérőtípus új feldolgozóval vehető fel, a mérleg és a felület módosítása nélkül. |
 | EN-05 | Tesztek: egységtesztek a feldolgozókra (Shelly, Fronius), a konfiguráció ellenőrzésére és a mérlegre; e2e teszt memóriabeli brokerrel és ál-Fronius szerverrel. |
 
@@ -186,6 +195,7 @@ consumers:
 - **Hely.** Ebben a tárolóban, az `energy-monitor/` mappában (`shared`, `backend`, `frontend` workspace-ek, saját Docker-kép). A commitok hatóköre: `energy`.
 - **Fronius minta.** A Smart Meter és a `3PInverterData` válasza valódi eszközről ellenőrizve. A `GetPowerFlowRealtimeData` a dokumentáció szerint feldolgozva; egy valódi válasz még jól jönne az ellenőrzéshez.
 - **Akkumulátor.** Ha az inverter jelent akkuadatot (`P_Akku`, `SOC`), külön csomópontként jelenik meg az inverter mellett, töltés/kisütés iránnyal és töltöttséggel.
+- **Jelszóvédelem és Kubernetes.** 2026-12-23: egyetlen jelszó, munkamenet-süti; a kép a buildben készül, nem induláskor a fürtben.
 - **Energiatárolás.** SQLite (`better-sqlite3`, mint a szimulátorban); InfluxDB később, ha kell.
 - **Tasmota és fázisátrendezés.** 2026-12-23: `tasmota` típus és `phaseMap`.
 - **Shelly Gen1.** 2026-12-23: felvéve `shelly-gen1` típusként (relé és emeter).
