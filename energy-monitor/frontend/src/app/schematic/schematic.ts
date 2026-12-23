@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import type { EnergySnapshot, EnergySummary } from '@energy-monitor/shared';
 import { type ResolvedIcon, resolveIcon } from './icons';
+import { buildMobileLayout, MOBILE_BREAKPOINT } from './mobile-layout';
 import { buildLayout, flowDuration, type ViewMode, type Wire } from './schematic-layout';
 
 /** Sematikus vezetékezési ábra animált energiafolyammal. */
@@ -43,8 +44,13 @@ export class Schematic {
     });
   }
 
+  /** Keskeny helyen (mobil) függőleges elrendezés: minden eszköz egymás alatt. */
+  protected readonly mobile = computed(() => this.width() < MOBILE_BREAKPOINT);
+
   protected readonly layout = computed(() =>
-    buildLayout(this.snapshot(), this.mode(), this.energy(), this.width()),
+    this.mobile()
+      ? buildMobileLayout(this.snapshot(), this.mode(), this.energy(), this.width())
+      : buildLayout(this.snapshot(), this.mode(), this.energy(), this.width()),
   );
 
   protected flowStyle(wire: Wire): Record<string, string> | null {
