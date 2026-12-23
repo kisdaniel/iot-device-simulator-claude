@@ -35,6 +35,10 @@ export interface Box {
   badge: string | null;
   /** Irányonkénti összesítő sorok nyíllal (a főmérőnél: vételezés, betáplálás). */
   flows: FlowLine[];
+  /** Megjelenés: card = asztali kártya, row = kompakt sor (mobil). Alapból card. */
+  variant?: 'card' | 'row';
+  /** A cím legfeljebb ennyi karakter (utána „…”). */
+  titleMax?: number;
 }
 
 export interface FlowLine {
@@ -60,7 +64,7 @@ export function gridFlowTotals(power: PhaseValues): { import: number; export: nu
   return { import: imported, export: exported };
 }
 
-function gridFlowLines(
+export function gridFlowLines(
   totals: { import: number; export: number },
   fmt: (value: number) => string,
 ): FlowLine[] {
@@ -156,7 +160,7 @@ export function formatEnergy(wh: number, signed = false): string {
 
 // --- Összesítő nézet ---------------------------------------------------------
 
-function totalsOf(summary: EnergySummary, id: string): EnergyTotals {
+export function totalsOf(summary: EnergySummary, id: string): EnergyTotals {
   return summary.nodes[id] ?? emptyTotals();
 }
 
@@ -201,7 +205,10 @@ export function energySnapshot(snapshot: EnergySnapshot, summary: EnergySummary)
 }
 
 /** Összesítő nézetben a főmérő vételezése/betáplálása: 3 fázisnál fázisonként, mérlegnél a mérleg szerint. */
-function energyGridFlows(t: EnergyTotals, mode: ViewMode): { import: number; export: number } {
+export function energyGridFlows(
+  t: EnergyTotals,
+  mode: ViewMode,
+): { import: number; export: number } {
   return mode === 3
     ? { import: t.pos[0] + t.pos[1] + t.pos[2], export: t.neg[0] + t.neg[1] + t.neg[2] }
     : { import: t.posSum, export: t.negSum };
@@ -250,22 +257,22 @@ export function consumerRows(count: number, maxWidth: number): { rows: number; p
 }
 
 /** A nézetben látható „fázisok”: egyfázisú nézetben egyetlen összegvonal. */
-function lanes(mode: ViewMode): number[] {
+export function lanes(mode: ViewMode): number[] {
   return mode === 1 ? [0] : [0, 1, 2];
 }
 
-function laneValue(values: PhaseValues, mode: ViewMode, lane: number): number {
+export function laneValue(values: PhaseValues, mode: ViewMode, lane: number): number {
   return mode === 1 ? values[0] + values[1] + values[2] : values[lane];
 }
 
 /** Melyik fázisvonalakhoz kapcsolódik egy csomópont az adott nézetben. */
-function nodeLanes(node: EnergyNode, mode: ViewMode): number[] {
+export function nodeLanes(node: EnergyNode, mode: ViewMode): number[] {
   if (mode === 1) return [0];
   if (node.phases === 1) return [phaseIndex(node.phase ?? 'L1')];
   return [0, 1, 2];
 }
 
-function laneColor(mode: ViewMode, lane: number, fallback: string): string {
+export function laneColor(mode: ViewMode, lane: number, fallback: string): string {
   return mode === 1 ? fallback : PHASE_COLORS[lane];
 }
 
@@ -274,7 +281,11 @@ function dropOffset(laneCount: number, lane: number): number {
   return laneCount === 1 ? 0 : (lane - 1) * DROP_SPREAD;
 }
 
-function phaseLines(node: EnergyNode, mode: ViewMode, fmt: (value: number) => string): string[] {
+export function phaseLines(
+  node: EnergyNode,
+  mode: ViewMode,
+  fmt: (value: number) => string,
+): string[] {
   if (mode === 1 || node.phases === 1) return [];
   return PHASE_IDS.map((p, i) => `${p}: ${fmt(node.power[i])}`);
 }

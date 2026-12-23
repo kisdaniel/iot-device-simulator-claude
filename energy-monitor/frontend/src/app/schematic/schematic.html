@@ -43,36 +43,71 @@
         <title>{{ box.title }}</title>
         <rect [attr.width]="box.w" [attr.height]="box.h" rx="10" />
         @let icon = iconOf(box.icon);
-        @if (icon.kind === 'svg') {
-          <g class="box-icon-svg" transform="translate(12 12) scale(1.125)">
-            @for (d of icon.paths; track $index) {
-              <path [attr.d]="d" />
+        @let max = box.titleMax ?? 18;
+        @let title = box.title.length > max ? box.title.slice(0, max - 1) + '…' : box.title;
+        @if (box.variant === 'row') {
+          <!-- Kompakt sor (mobil): ikon, cím, jobbra az érték; alatta a részletek. -->
+          @if (icon.kind === 'svg') {
+            <g class="box-icon-svg" transform="translate(10 10) scale(1.0625)">
+              @for (d of icon.paths; track $index) {
+                <path [attr.d]="d" />
+              }
+            </g>
+          } @else {
+            <text class="box-icon" x="10" y="26">{{ icon.char }}</text>
+          }
+          <text class="box-title row-title" x="36" y="24">
+            {{ title }}
+            @if (box.badge) {
+              <tspan class="box-badge" dx="6">{{ box.badge }}</tspan>
             }
-          </g>
+          </text>
+          <text class="box-value" [attr.x]="box.w - 12" y="26" text-anchor="end">
+            {{ box.online ? box.value : 'nincs adat' }}
+          </text>
+          @for (flow of box.flows; track flow.direction) {
+            <text class="box-flow" x="36" [attr.y]="44 + $index * 14">
+              <tspan class="box-flow-icon" [attr.fill]="flow.color">{{ glyphOf(flow.icon) }}</tspan>
+              <tspan dx="4">{{ flow.text }}</tspan>
+            </text>
+          }
+          @for (line of box.lines; track $index) {
+            <text class="box-line" x="36" [attr.y]="44 + (box.flows.length + $index) * 14">
+              {{ line }}
+            </text>
+          }
         } @else {
-          <text class="box-icon" x="12" y="27">{{ icon.char }}</text>
-        }
-        @if (box.badge) {
-          <text class="box-badge" [attr.x]="box.w - 10" y="24" text-anchor="end">
-            {{ box.badge }}
+          @if (icon.kind === 'svg') {
+            <g class="box-icon-svg" transform="translate(12 12) scale(1.125)">
+              @for (d of icon.paths; track $index) {
+                <path [attr.d]="d" />
+              }
+            </g>
+          } @else {
+            <text class="box-icon" x="12" y="27">{{ icon.char }}</text>
+          }
+          @if (box.badge) {
+            <text class="box-badge" [attr.x]="box.w - 10" y="24" text-anchor="end">
+              {{ box.badge }}
+            </text>
+          }
+          <text class="box-title" x="12" y="48">
+            {{ title }}
           </text>
-        }
-        <text class="box-title" x="12" y="48">
-          {{ box.title.length > 18 ? box.title.slice(0, 17) + '…' : box.title }}
-        </text>
-        <text class="box-value" x="12" y="72">{{ box.online ? box.value : 'nincs adat' }}</text>
-        @for (flow of box.flows; track flow.direction) {
-          <text class="box-flow" x="12" [attr.y]="90 + $index * 14">
-            <tspan class="box-flow-icon" [attr.fill]="flow.color">
-              {{ glyphOf(flow.icon) }}
-            </tspan>
-            <tspan dx="4">{{ flow.text }}</tspan>
-          </text>
-        }
-        @for (line of box.lines; track $index) {
-          <text class="box-line" x="12" [attr.y]="90 + (box.flows.length + $index) * 14">
-            {{ line }}
-          </text>
+          <text class="box-value" x="12" y="72">{{ box.online ? box.value : 'nincs adat' }}</text>
+          @for (flow of box.flows; track flow.direction) {
+            <text class="box-flow" x="12" [attr.y]="90 + $index * 14">
+              <tspan class="box-flow-icon" [attr.fill]="flow.color">
+                {{ glyphOf(flow.icon) }}
+              </tspan>
+              <tspan dx="4">{{ flow.text }}</tspan>
+            </text>
+          }
+          @for (line of box.lines; track $index) {
+            <text class="box-line" x="12" [attr.y]="90 + (box.flows.length + $index) * 14">
+              {{ line }}
+            </text>
+          }
         }
       </g>
     }
