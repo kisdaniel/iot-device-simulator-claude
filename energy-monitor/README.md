@@ -1,6 +1,6 @@
 # Energiamonitor
 
-Önálló kis alkalmazás, amely élőben mutatja a ház energiafolyamát: mennyit vételez vagy táplál be a hálózatból, mennyit termel a Fronius GEN24 inverter (napelem, akku), és mennyit fogyasztanak a Shelly mérővel mért áramkörök. Egy sematikus vezetékezési ábrán animáció jelzi, merre folyik az energia, egy- vagy háromfázisú nézetben.
+Önálló kis alkalmazás, amely élőben mutatja a ház energiafolyamát: mennyit vételez vagy táplál be a hálózatból, mennyit termel a Fronius GEN24 inverter (napelem, akku), és mennyit fogyasztanak a Shelly mérővel mért áramkörök. Egy sematikus vezetékezési ábrán animáció jelzi, merre folyik az energia, energiamérleg (fázisok összege) vagy háromfázisú nézetben. A főmérő külön mutatja a fázisonként összesített vételezést (→) és betáplálást (←).
 
 A követelményeket a [specifikáció](../docs/energiamonitor-specifikacio.md) írja le.
 

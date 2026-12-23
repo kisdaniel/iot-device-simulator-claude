@@ -25,7 +25,11 @@ export class Schematic {
   }
 
   protected iconGlyph(box: Box): string {
-    return ICONS[box.icon] ?? '';
+    return this.glyph(box.icon);
+  }
+
+  protected glyph(icon: string): string {
+    return ICONS[icon] ?? '';
   }
 
   protected trackWire(_: number, wire: Wire): string {
@@ -43,4 +47,6 @@ const ICONS: Record<string, string> = {
   'bi-plug': '\uF4F7',
   'bi-plug-fill': '\uF4F6',
   'bi-question-circle': '\uF505',
+  'bi-arrow-right': '\uF138',
+  'bi-arrow-left': '\uF12F',
 };

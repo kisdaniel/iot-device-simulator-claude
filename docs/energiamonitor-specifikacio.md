@@ -4,7 +4,7 @@
 
 ## Cél
 
-Egy kis, önálló alkalmazás, amely élőben mutatja, mennyit vételez vagy táplál be a ház a hálózatból, mennyit termel az inverter, és mennyit fogyasztanak a mért fogyasztók. Egy sematikus „vezetékezési” ábrán látszik, merre folyik az energia, egy- vagy háromfázisú nézetben.
+Egy kis, önálló alkalmazás, amely élőben mutatja, mennyit vételez vagy táplál be a ház a hálózatból, mennyit termel az inverter, és mennyit fogyasztanak a mért fogyasztók. Egy sematikus „vezetékezési” ábrán látszik, merre folyik az energia, energiamérleg vagy háromfázisú nézetben.
 
 A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyanazokat az MQTT-üzeneteket küldik, mint a valódiak, így az energiamonitor hardver nélkül is kipróbálható.
 
@@ -90,7 +90,8 @@ Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külö
 | E-08 | Ugyanez a pillanatkép REST-en is lekérhető (`GET /api/snapshot`); állapotjelzés: `GET /api/health`. |
 | E-09 | A frontend egy oldalon sematikus ábrát mutat: hálózat → főmérő → elosztó gyűjtősín; a sínre felülről az áramforrások (akkuval, ha van), alulról a fogyasztók és az „Egyéb (nem mért)” csatlakozik. |
 | E-10 | A vezetékeken animáció mutatja az energia irányát; a sebesség a teljesítménnyel nő, 0 W-nál nincs mozgás. A vezeték mellett a teljesítmény látszik. A gyűjtősín szakaszain is a valós irány látszik (pl. betáplálásnál a hálózat felé). |
-| E-11 | A nézet egy kapcsolóval vált egy- és háromfázisú között. Egyfázisú nézetben a fázisok összege látszik egy vezetéken. Háromfázisú nézetben a sín és a háromfázisú mérők vezetéke három külön, fázisszínnel jelölt vonal; az egyfázisú fogyasztó a saját fázisa vonalára csatlakozik. A választás böngészőben megmarad. |
+| E-11 | A nézet egy kapcsolóval vált „Energiamérleg” és „3 fázis” között. Az energiamérleg nézetben a fázisok összege látszik egy vezetéken. Háromfázisú nézetben a sín és a háromfázisú mérők vezetéke három külön, fázisszínnel jelölt vonal; az egyfázisú fogyasztó a saját fázisa vonalára csatlakozik. A választás böngészőben megmarad. |
+| E-11a | A főmérő dobozában – ha van ilyen – külön sor mutatja az összesített vételezést (a vételező fázisok összege) és az összesített betáplálást (a betápláló fázisok összege), mellettük nyíl jelzi az irányt (→ hálózatból a ház felé, ← a házból a hálózat felé). Mindkét nézetben látszik. |
 | E-12 | A fejlécben összesítő látszik: hálózat (vételezés/betáplálás), termelés, ház fogyasztása, nem mért fogyasztás, valamint a backend és az MQTT kapcsolat állapota. A WebSocket megszakadása után a frontend magától újracsatlakozik. |
 | E-13 | Fejlesztéshez egy mock szkript indítható, amely beépített MQTT brokert és ál-Fronius REST szervert futtat változó értékekkel, így az egész valódi eszköz nélkül kipróbálható. |
 
