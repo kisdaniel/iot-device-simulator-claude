@@ -42,7 +42,16 @@
       >
         <title>{{ box.title }}</title>
         <rect [attr.width]="box.w" [attr.height]="box.h" rx="10" />
-        <text class="box-icon" x="12" y="27">{{ iconGlyph(box) }}</text>
+        @let icon = iconOf(box.icon);
+        @if (icon.kind === 'svg') {
+          <g class="box-icon-svg" transform="translate(12 12) scale(1.125)">
+            @for (d of icon.paths; track $index) {
+              <path [attr.d]="d" />
+            }
+          </g>
+        } @else {
+          <text class="box-icon" x="12" y="27">{{ icon.char }}</text>
+        }
         @if (box.badge) {
           <text class="box-badge" [attr.x]="box.w - 10" y="24" text-anchor="end">
             {{ box.badge }}
@@ -54,7 +63,9 @@
         <text class="box-value" x="12" y="72">{{ box.online ? box.value : 'nincs adat' }}</text>
         @for (flow of box.flows; track flow.direction) {
           <text class="box-flow" x="12" [attr.y]="90 + $index * 14">
-            <tspan class="box-flow-icon" [attr.fill]="flow.color">{{ glyph(flow.icon) }}</tspan>
+            <tspan class="box-flow-icon" [attr.fill]="flow.color">
+              {{ glyphOf(flow.icon) }}
+            </tspan>
             <tspan dx="4">{{ flow.text }}</tspan>
           </text>
         }

@@ -10,7 +10,8 @@ import {
   signal,
 } from '@angular/core';
 import type { EnergySnapshot, EnergySummary } from '@energy-monitor/shared';
-import { type Box, buildLayout, flowDuration, type ViewMode, type Wire } from './schematic-layout';
+import { type ResolvedIcon, resolveIcon } from './icons';
+import { buildLayout, flowDuration, type ViewMode, type Wire } from './schematic-layout';
 
 /** Sematikus vezetékezési ábra animált energiafolyammal. */
 @Component({
@@ -56,29 +57,16 @@ export class Schematic {
     };
   }
 
-  protected iconGlyph(box: Box): string {
-    return this.glyph(box.icon);
+  protected iconOf(name: string): ResolvedIcon {
+    return resolveIcon(name);
   }
 
-  protected glyph(icon: string): string {
-    return ICONS[icon] ?? '';
+  protected glyphOf(name: string): string {
+    const icon = resolveIcon(name);
+    return icon.kind === 'glyph' ? icon.char : '';
   }
 
   protected trackWire(_: number, wire: Wire): string {
     return wire.id;
   }
 }
-
-/** Bootstrap Icons kódpontok (a betűkészlet az SVG szövegben is használható). */
-const ICONS: Record<string, string> = {
-  'bi-lightning-charge-fill': '\uF46C',
-  'bi-speedometer2': '\uF580',
-  'bi-sun-fill': '\uF5A1',
-  'bi-cpu': '\uF2D6',
-  'bi-battery-half': '\uF187',
-  'bi-plug': '\uF4F7',
-  'bi-plug-fill': '\uF4F6',
-  'bi-question-circle': '\uF505',
-  'bi-arrow-right': '\uF138',
-  'bi-arrow-left': '\uF12F',
-};

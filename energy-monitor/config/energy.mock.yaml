@@ -60,10 +60,14 @@ sources:
 # shelly-gen2 (Gen2/Gen3/Gen4) component: switch:N (1PM, 2PM, Plus Plug), cover:N (2PM redőnymódban), pm1:N (PM Mini), em1:N (Pro EM, EM Gen3)
 # shelly-gen1 (shellies/... topicok): meter: relay (1PM, Plug S) vagy emeter (EM, 3EM), channel: N
 # tasmota: topic (az eszköz Topic beállítása), fullTopic (alap: %prefix%/%topic%/), channel: N
+# icon (opcionális): klima, hoszivattyu, mosogep, mosogatogep, szaritogep, hutogep, lampa, autotolto,
+#   bojler, fozolap, suto, tv, szamitogep, router, ventilator, medence, dugalj, vagy bármely
+#   Bootstrap Icons név bi- előtaggal (https://icons.getbootstrap.com/), pl. bi-cup-hot
 # Háromfázisú mérőnél phaseMap: [L2, L3, L1] = a mérő 1., 2., 3. fázisa a házban L2, L3, L1
 consumers:
   - id: boiler
     name: Bojler
+    icon: bojler
     type: shelly-gen2
     phases: 1
     phase: L1
@@ -72,6 +76,7 @@ consumers:
 
   - id: living-light
     name: Nappali világítás
+    icon: lampa
     type: shelly-gen2
     phases: 1
     phase: L2
@@ -80,6 +85,7 @@ consumers:
 
   - id: living-tv
     name: Nappali TV
+    icon: tv
     type: shelly-gen2
     phases: 1
     phase: L2
@@ -88,6 +94,7 @@ consumers:
 
   - id: heatpump
     name: Hőszivattyú
+    icon: hoszivattyu
     type: shelly-3em-gen3
     phases: 3
     topicPrefix: shelly3em63g3-a0b1c2d3e4f6
@@ -104,6 +111,7 @@ consumers:
 
   - id: washer
     name: Mosógép (Tasmota)
+    icon: mosogep
     type: tasmota
     phases: 1
     phase: L1
@@ -113,6 +121,7 @@ consumers:
 
   - id: ev-charger
     name: Autótöltő (Tasmota 3F)
+    icon: autotolto
     type: tasmota
     phases: 3
     topic: tasmota_EVSE01

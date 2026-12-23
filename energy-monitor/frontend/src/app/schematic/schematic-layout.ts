@@ -362,7 +362,7 @@ export function buildLayout(
     y: BUS_Y - 55,
     w: 150,
     h: 110,
-    icon: 'bi-speedometer2',
+    icon: grid.icon ?? 'bi-speedometer2',
     title: grid.name,
     value: fmt(gridTotal, true),
     lines: phaseLines(grid, mode, fmt),
@@ -442,7 +442,7 @@ export function buildLayout(
       y: TOP_Y,
       w: BOX_W,
       h: TOP_H,
-      icon: 'bi-cpu',
+      icon: source.icon ?? 'bi-cpu',
       title: source.name,
       value: fmt(source.total),
       lines: phaseLines(source, mode, fmt).length ? phaseLines(source, mode, fmt) : ['AC kimenet'],
@@ -529,7 +529,9 @@ export function buildLayout(
       y: top,
       w: BOX_W,
       h: BOTTOM_H,
-      icon: isRest ? 'bi-question-circle' : node.phases === 3 ? 'bi-plug-fill' : 'bi-plug',
+      icon:
+        node.icon ??
+        (isRest ? 'bi-question-circle' : node.phases === 3 ? 'bi-plug-fill' : 'bi-plug'),
       title: node.name,
       value: fmt(node.total),
       lines: phaseLines(node, mode, fmt),

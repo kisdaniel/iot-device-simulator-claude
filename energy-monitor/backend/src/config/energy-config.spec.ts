@@ -203,6 +203,34 @@ describe('parseEnergyConfig', () => {
     ).toEqual([expect.stringMatching(/switch:N, cover:N, pm1:N vagy em1:N/)]);
   });
 
+  it('icon: beépített név vagy bi-… Bootstrap Icons név', () => {
+    const config = parseEnergyConfig({
+      ...valid,
+      consumers: [
+        { id: 'a', type: 'shelly-gen2', topicPrefix: 'x', icon: 'mosogep' },
+        { id: 'b', type: 'shelly-gen2', topicPrefix: 'y', icon: 'bi-cup-hot' },
+        { id: 'c', type: 'shelly-gen2', topicPrefix: 'z' },
+      ],
+    });
+    expect(config.consumers.map((c) => c.icon)).toEqual([
+      'mosogep',
+      'bi-cup-hot',
+      null,
+    ]);
+    expect(
+      problems({
+        ...valid,
+        consumers: [
+          { id: 'a', type: 'shelly-gen2', topicPrefix: 'x', icon: 'mosógép' },
+        ],
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /^consumers\[0\]\.icon: beépített név \(klima, hoszivattyu/,
+      ),
+    ]);
+  });
+
   it('a központi mérő kötelező', () => {
     expect(problems({ mqtt: {} })).toContain('grid: a központi mérő kötelező');
   });

@@ -13,6 +13,7 @@ const pm: ShellyGen2MeterConfig = {
   invert: false,
   staleAfterMs: null,
   phaseMap: null,
+  icon: null,
   topicPrefix: 'shelly1pmg3-x',
   component: 'switch:0',
 };
@@ -25,6 +26,7 @@ const em3: Shelly3emMeterConfig = {
   invert: false,
   staleAfterMs: null,
   phaseMap: null,
+  icon: null,
   topicPrefix: 'shelly3em63g3-x',
   profile: 'triphase',
 };

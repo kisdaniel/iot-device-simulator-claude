@@ -39,6 +39,8 @@ export interface EnergyNode {
   phases: PhaseCount;
   /** Egyfázisú mérőnél a fázis, amelyre a mért kör csatlakozik. */
   phase: PhaseId | null;
+  /** Egyedi ikon: egy ICON_PRESETS név vagy egy Bootstrap Icons név (bi-…); null = alapértelmezett. */
+  icon: string | null;
   /** Fázisonkénti teljesítmény (W), a fenti előjelekkel. */
   power: PhaseValues;
   /** A fázisok összege (W). */
@@ -128,4 +130,39 @@ export const batteryNodeId = (sourceId: string): string =>
 
 export function emptyTotals(): EnergyTotals {
   return { pos: [0, 0, 0], neg: [0, 0, 0], posSum: 0, negSum: 0 };
+}
+
+// --- Ikonok ------------------------------------------------------------------
+
+/**
+ * A konfigurációban megadható beépített ikonnevek. Ezek mellett bármely
+ * Bootstrap Icons név is megadható "bi-" előtaggal (https://icons.getbootstrap.com/).
+ */
+export const ICON_PRESETS = [
+  'klima',
+  'hoszivattyu',
+  'mosogep',
+  'mosogatogep',
+  'szaritogep',
+  'hutogep',
+  'lampa',
+  'autotolto',
+  'bojler',
+  'fozolap',
+  'suto',
+  'tv',
+  'szamitogep',
+  'router',
+  'ventilator',
+  'medence',
+  'dugalj',
+] as const;
+export type IconPreset = (typeof ICON_PRESETS)[number];
+
+/** Érvényes ikonnév-e (beépített vagy bi-…). */
+export function isValidIcon(name: string): boolean {
+  return (
+    (ICON_PRESETS as readonly string[]).includes(name) ||
+    /^bi-[a-z0-9-]+$/.test(name)
+  );
 }
