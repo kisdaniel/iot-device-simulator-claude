@@ -13,7 +13,7 @@ A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyana
 **Része**
 
 - Önálló backend (NestJS) és frontend (Angular) ugyanebben a tárolóban, az `energy-monitor/` mappában, saját npm workspace-ekkel, saját porttal és Docker-képpel. A szimulátor kódjától független.
-- Shelly Gen2/Gen3/Gen4 mérők olvasása MQTT-n.
+- Shelly Gen1 és Gen2/Gen3/Gen4 mérők olvasása MQTT-n.
 - Shelly 3EM-63T Gen3 (háromfázisú mérő) olvasása MQTT-n.
 - Fronius Symo/Primo GEN24 inverter és a hozzá kötött Fronius Smart Meter olvasása REST-en (Solar API v1).
 - Élő adatok küldése a frontendnek WebSocketen.
@@ -23,7 +23,7 @@ A szimulátorral együtt is használható: a szimulált Shelly eszközök ugyana
 
 - Előzmények tárolása, grafikonok időben, energiaszámlálók (kWh). Csak pillanatnyi teljesítmény (W) van.
 - Vezérlés (kapcsolás, inverterbeállítás).
-- Shelly Gen1 eszközök, más gyártók mérői.
+- Más gyártók mérői.
 - Felhasználókezelés: a felület csak megbízható hálózatra való.
 - A konfiguráció szerkesztése a felületről: csak fájlból jön.
 
@@ -53,12 +53,15 @@ Mérőnként megadható, hogy fordítva mér (`invert: true`), pl. fordítva fel
 
 | Típus (`type`) | Eszköz | Fázis | Kapcsolat | Szerep |
 | --- | --- | --- | --- | --- |
+| `shelly-gen1` | Shelly Gen1: 1PM, Plug S, EM, 3EM stb. | 1 (EM/3EM: 3 is) | MQTT | főmérő, fogyasztó |
 | `shelly-gen2` | Shelly 1PM, 2PM, Plus Plug, PM Mini, Pro EM stb. (Gen2/3/4) | 1 | MQTT | főmérő, fogyasztó |
 | `shelly-3em-gen3` | Shelly 3EM-63T Gen3 | 3 | MQTT | főmérő, fogyasztó |
 | `fronius-meter` | Fronius Smart Meter a GEN24 inverteren át | 3 (vagy 1) | REST | főmérő |
 | `fronius-gen24` | Fronius Symo/Primo GEN24 inverter | 3 (vagy 1) | REST | forrás |
 
-**Shelly (MQTT).** A mért komponens megadható: `switch:N` és `pm1:N` esetén az `apower`, `em1:N` esetén az `act_power` mezőt olvassa; a 3EM-63T `em:0` komponenséből az `a/b/c_act_power` mezőket, monofázisú profilban az `em1:0..2` komponenseket L1..L3-ként. Adatforrások:
+**Shelly Gen1 (MQTT).** A `<előtag>/relay/<n>/power` (relés eszközök) vagy `<előtag>/emeter/<n>/power` (EM, 3EM) topicon érkező számérték. A `topicPrefix` a teljes előtag (pl. `shellies/shelly-power-1`). Háromfázisú mérés csak emeterrel lehet: `emeter/0..2` = L1..L3. A Gen1 csak kb. 30 s-onként küld, ezért nála az elavulási idő alapból 90 s (mérőnként felülírható: `staleAfterMs`).
+
+**Shelly Gen2+ (MQTT).** A mért komponens megadható: `switch:N` és `pm1:N` esetén az `apower`, `em1:N` esetén az `act_power` mezőt olvassa; a 3EM-63T `em:0` komponenséből az `a/b/c_act_power` mezőket, monofázisú profilban az `em1:0..2` komponenseket L1..L3-ként. Adatforrások:
 
 - `<előtag>/status/<komponens>`: teljes komponensállapot;
 - `<előtag>/events/rpc`: `NotifyStatus` és `NotifyFullStatus` értesítések;
@@ -82,7 +85,7 @@ Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külö
 | E-03 | Az MQTT-kapcsolat adatai környezeti változóval felülírhatók (`MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_PASSWORD_FILE`). |
 | E-04 | A backend egyetlen MQTT-kapcsolaton figyeli a Shelly mérőket, megszakadás után magától újracsatlakozik. |
 | E-05 | A backend REST-en, a konfigurációban eszközönként megadott időközönként lekérdezi a Fronius eszközöket; a sikertelen lekérdezést naplózza (ismétlődő hibát csak egyszer), és tovább próbálkozik. |
-| E-06 | Ha egy mérőtől `staleAfterMs` ideig (alap: 30 s) nem jön adat, elérhetetlennek számít, és 0 W-tal szerepel a mérlegben. A felület jelzi. |
+| E-06 | Ha egy mérőtől `staleAfterMs` ideig (alap: 30 s, Gen1-nél 90 s, mérőnként felülírható) nem jön adat, elérhetetlennek számít, és 0 W-tal szerepel a mérlegben. A felület jelzi. |
 | E-07 | A backend a `/ws` WebSocket végponton csatlakozáskor azonnal, majd `publishIntervalMs`-enként (alap: 1 s) küldi a pillanatképet: minden mérő fázisonkénti és összteljesítménye, elérhetősége, a ház fogyasztása, a nem mért rész, az inverter napelem- és akkuadatai, az MQTT-kapcsolat állapota. |
 | E-08 | Ugyanez a pillanatkép REST-en is lekérhető (`GET /api/snapshot`); állapotjelzés: `GET /api/health`. |
 | E-09 | A frontend egy oldalon sematikus ábrát mutat: hálózat → főmérő → elosztó gyűjtősín; a sínre felülről az áramforrások (akkuval, ha van), alulról a fogyasztók és az „Egyéb (nem mért)” csatlakozik. |
@@ -150,5 +153,6 @@ consumers:
 - **Hely.** Ebben a tárolóban, az `energy-monitor/` mappában (`shared`, `backend`, `frontend` workspace-ek, saját Docker-kép). A commitok hatóköre: `energy`.
 - **Fronius minta.** A Smart Meter és a `3PInverterData` válasza valódi eszközről ellenőrizve. A `GetPowerFlowRealtimeData` a dokumentáció szerint feldolgozva; egy valódi válasz még jól jönne az ellenőrzéshez.
 - **Akkumulátor.** Ha az inverter jelent akkuadatot (`P_Akku`, `SOC`), külön csomópontként jelenik meg az inverter mellett, töltés/kisütés iránnyal és töltöttséggel.
+- **Shelly Gen1.** 2026-12-23: felvéve `shelly-gen1` típusként (relé és emeter).
 - **Áramforrások.** Egyelőre csak Fronius GEN24 inverter vehető fel forrásként; más forrás (pl. Shelly-vel mért erkélyes napelem) később.
 - **Negatív „egyéb”.** Fázisonként 0-ra vágjuk.

@@ -9,15 +9,19 @@ import { connect, type MqttClient } from 'mqtt';
 import { ENERGY_CONFIG } from '../../config/config.module.js';
 import type {
   EnergyConfig,
+  ShellyGen1MeterConfig,
   ShellyMeterConfig,
 } from '../../config/energy-config.js';
 import { EnergyState } from '../../energy/energy-state.service.js';
+import { ShellyGen1DeviceState } from './shelly-gen1.js';
 import { parseRpcNotification, ShellyDeviceState } from './shelly-parser.js';
 
 const RECONNECT_PERIOD_MS = 5000;
 
 /**
- * Egyetlen MQTT-kapcsolaton figyeli a konfigurált Shelly Gen2+ eszközöket:
+ * Egyetlen MQTT-kapcsolaton figyeli a konfigurált Shelly eszközöket.
+ * Gen1: <előtag>/relay|emeter/<n>/power egyszerű számértékkel (lásd shelly-gen1.ts).
+ * Gen2+:
  * - <előtag>/status/<komponens>: teljes komponensállapot (általános állapotüzenetek),
  * - <előtag>/events/rpc: NotifyStatus / NotifyFullStatus értesítések,
  * - időközönként Shelly.GetStatus kérés az <előtag>/rpc topicra, a válasz a
@@ -32,6 +36,8 @@ export class ShellyMqttService
   private readonly devices = new Map<string, ShellyDeviceState[]>();
   /** Folyamatban lévő RPC-kérések: kérésazonosító → topic-előtag. */
   private readonly pending = new Map<number, string>();
+  /** Gen1 topic → az ezen mérő eszközök (egy topicot több mérő is figyelhet). */
+  private readonly gen1Topics = new Map<string, ShellyGen1DeviceState[]>();
   private client: MqttClient | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private nextRpcId = 1;
@@ -50,6 +56,17 @@ export class ShellyMqttService
       list.push(new ShellyDeviceState(meter));
       this.devices.set(meter.topicPrefix, list);
     }
+    const gen1 = [config.grid, ...config.sources, ...config.consumers].filter(
+      (m): m is ShellyGen1MeterConfig => m.type === 'shelly-gen1',
+    );
+    for (const meter of gen1) {
+      const device = new ShellyGen1DeviceState(meter);
+      for (const topic of device.topics.keys()) {
+        const list = this.gen1Topics.get(topic) ?? [];
+        list.push(device);
+        this.gen1Topics.set(topic, list);
+      }
+    }
   }
 
   private get responseTopic(): string {
@@ -60,7 +77,7 @@ export class ShellyMqttService
     // Akkor is csatlakozunk, ha nincs Shelly mérő: az állapotjelzés a felületen így is értelmes.
     const { url, username, password, clientId } = this.config.mqtt;
     this.logger.log(
-      `Csatlakozás az MQTT brokerhez: ${url} (${this.devices.size} Shelly eszköz)`,
+      `Csatlakozás az MQTT brokerhez: ${url} (${this.devices.size} Shelly Gen2+ eszköz, ${this.gen1Topics.size} Gen1 topic)`,
     );
     this.client = connect(url, {
       clientId,
@@ -101,6 +118,7 @@ export class ShellyMqttService
     const topics = [this.responseTopic];
     for (const prefix of this.devices.keys())
       topics.push(`${prefix}/status/+`, `${prefix}/events/rpc`);
+    topics.push(...this.gen1Topics.keys());
     this.client?.subscribe(topics, { qos: 0 }, (err) => {
       if (err) this.logger.warn(`Feliratkozási hiba: ${err.message}`);
       else this.pollAll();
@@ -127,6 +145,17 @@ export class ShellyMqttService
 
   /** Bejövő üzenet feldolgozása; a tesztek közvetlenül is hívhatják. */
   onMessage(topic: string, payload: Buffer | string, now = Date.now()): void {
+    const gen1 = this.gen1Topics.get(topic);
+    if (gen1) {
+      const text = payload.toString();
+      for (const device of gen1) {
+        if (!device.apply(topic, text)) continue;
+        const power = device.power();
+        if (power) this.state.update(device.config.id, { power, at: now });
+      }
+      return;
+    }
+
     let message: unknown;
     try {
       message = JSON.parse(payload.toString());

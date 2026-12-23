@@ -57,4 +57,18 @@ describe('buildSnapshot', () => {
     expect(snap.sources[0].online).toBe(false);
     expect(snap.rest.power).toEqual([100, 100, 100]);
   });
+  it('mérőnkénti staleAfterMs felülírja a globálisat (Gen1 alapból 90 s)', () => {
+    const cfg = parseEnergyConfig({
+      staleAfterMs: 30_000,
+      grid: { id: 'main', type: 'fronius-meter', host: 'http://h' },
+      consumers: [{ id: 'g1', type: 'shelly-gen1', topicPrefix: 'shellies/x' }],
+    });
+    const readings = new Map<string, MeterReading>([
+      ['g1', { power: [50, 0, 0], at: NOW - 60_000 }],
+    ]);
+    expect(buildSnapshot(cfg, readings, NOW, true).consumers[0]).toMatchObject({
+      online: true,
+      total: 50,
+    });
+  });
 });
