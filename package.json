@@ -7,16 +7,23 @@
   "workspaces": [
     "shared",
     "backend",
-    "frontend"
+    "frontend",
+    "energy-monitor/shared",
+    "energy-monitor/backend",
+    "energy-monitor/frontend"
   ],
   "scripts": {
-    "build": "npm run build -w shared && npm run build -w backend && npm run build -w frontend",
-    "test": "npm run test -w backend && npm run test -w frontend -- --watch=false",
-    "lint": "npm run lint -w backend",
+    "build": "npm run build -w shared && npm run build -w backend && npm run build -w frontend && npm run build:energy",
+    "test": "npm run test -w backend && npm run test -w frontend -- --watch=false && npm run test -w energy-monitor/backend && npm run test -w energy-monitor/frontend -- --watch=false",
+    "lint": "npm run lint -w backend && npm run lint -w energy-monitor/backend",
     "start:backend": "npm run start:dev -w backend",
     "start:frontend": "npm start -w frontend",
     "prepare": "husky || true",
-    "test:e2e": "npm run test:e2e -w backend"
+    "test:e2e": "npm run test:e2e -w backend && npm run test:e2e -w energy-monitor/backend",
+    "build:energy": "npm run build -w energy-monitor/shared && npm run build -w energy-monitor/backend && npm run build -w energy-monitor/frontend",
+    "start:energy-backend": "npm run start:dev -w energy-monitor/backend",
+    "start:energy-frontend": "npm start -w energy-monitor/frontend",
+    "start:energy-mock": "npm run mock -w energy-monitor/backend"
   },
   "engines": {
     "node": ">=22"
