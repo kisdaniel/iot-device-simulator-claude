@@ -34,6 +34,8 @@ cp energy-monitor/config/energy.example.yaml energy-monitor/config/energy.yaml  
 docker compose --profile energy up --build
 ```
 
+A konténer a repó gyökeréhez képest az `energy-monitor/config/` mappát csatolja `/config`-ként (a gyökérben lévő `config/` a szimulátoré). A brokert az `energy.yaml` `mqtt.url` mezője adja meg; a compose saját mosquitto-jához `mqtt://mosquitto:1883` kell.
+
 A felület: <http://localhost:3100>. Önállóan: `docker build -f energy-monitor/Dockerfile -t energy-monitor:latest .`, majd a konfigurációs mappát `/config`-ra csatolva kell indítani.
 
 **Fejlesztéshez:** `npm run start:energy-backend` (a `config/energy.yaml`-t olvassa) és `npm run start:energy-frontend` (a 4300-as porton, az `/api` és `/ws` hívásokat a 3100-as portra proxyzza).
