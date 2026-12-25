@@ -26,9 +26,11 @@ import {
 import { plainToInstance } from 'class-transformer';
 import { validateSync, type ValidationError } from 'class-validator';
 import {
+  froniusChannels,
   normalizeFullTopic,
   resizeSwitches,
 } from '../devices/devices.service.js';
+import { commitInverter, defaultInverter } from '../simulation/inverter.js';
 import { commitChannel, defaultChannel } from '../simulation/channel.js';
 import { commitDeviceEnergy, defaultMeter } from '../simulation/meter.js';
 import { resizeSensors } from '../simulation/sensors.js';
@@ -121,7 +123,9 @@ export function planImport(
     const device =
       entry.type === 'tasmota'
         ? buildTasmota(entry, current, now, fail)
-        : buildShelly(entry, current, now, fail);
+        : entry.type === 'fronius-gen24'
+          ? buildFronius(entry, current, now, fail)
+          : buildShelly(entry, current, now, fail);
     if (!device) return;
     applyState(device, entry, now, fail);
     built.push({ device, index });
@@ -169,6 +173,8 @@ export function exportConfig(
       if (includeState) {
         commitDeviceEnergy(device, now);
         for (const state of device.channels ?? []) commitChannel(state, now);
+        if (device.inverter)
+          commitInverter(device.inverter, now, device.fronius?.hasBattery);
       }
       const entry: ConfigFileDevice = {
         name: device.name,
@@ -177,6 +183,11 @@ export function exportConfig(
       };
       if (device.shelly) entry.shelly = { ...device.shelly };
       if (device.tasmota) entry.tasmota = { ...device.tasmota };
+      if (device.fronius) entry.fronius = { ...device.fronius };
+      if (includeState && device.inverter) {
+        const { energyUpdatedAt: _updatedAt, ...inverter } = device.inverter;
+        entry.inverter = inverter;
+      }
       if (includeState) {
         entry.switches = device.switches.map((s) => ({
           index: s.index,
@@ -296,6 +307,41 @@ function buildShelly(
   };
 }
 
+function buildFronius(
+  entry: ConfigFileDeviceDto,
+  current: Device | undefined,
+  now: Date,
+  fail: Fail,
+): Device | null {
+  const f = entry.fronius!;
+  const config = {
+    deviceId: f.deviceId,
+    phases: f.phases ?? 3,
+    inverterDeviceId: f.inverterDeviceId ?? 1,
+    hasMeter: f.hasMeter ?? true,
+    meterDeviceId: f.meterDeviceId ?? 0,
+    hasBattery: f.hasBattery ?? true,
+  } satisfies Device['fronius'];
+  if (config.hasMeter && config.meterDeviceId === config.inverterDeviceId) {
+    fail(
+      'fronius.meterDeviceId',
+      'a Smart Meter és az inverter azonosítója nem lehet azonos',
+    );
+    return null;
+  }
+  return {
+    id: current?.id ?? randomUUID(),
+    name: entry.name.trim(),
+    type: 'fronius-gen24',
+    enabled: entry.enabled ?? true,
+    fronius: config,
+    switches: [],
+    sensors: [],
+    ...froniusChannels(config, current?.channels ?? [], now),
+    inverter: structuredClone(current?.inverter ?? defaultInverter(now)),
+  };
+}
+
 function buildTasmota(
   entry: ConfigFileDeviceDto,
   current: Device | undefined,
@@ -383,6 +429,16 @@ function applyState(
     }
   });
 
+  if (entry.inverter) {
+    if (!device.inverter) {
+      fail('inverter', 'az eszköznek nincs invertere');
+    } else {
+      Object.assign(device.inverter, definedOnly(entry.inverter), {
+        energyUpdatedAt: now.toISOString(),
+      });
+    }
+  }
+
   const seenChannels = new Set<number>();
   entry.channels?.forEach((item, k) => {
     const channels = device.channels ?? [];
@@ -451,7 +507,11 @@ function checkUnique(
       owners.set(key, `a meglévő „${device.name}” eszköz`);
   }
   for (const { device, index } of built) {
-    const field = device.shelly ? 'shelly.deviceId' : 'tasmota.topic';
+    const field = device.shelly
+      ? 'shelly.deviceId'
+      : device.fronius
+        ? 'fronius.deviceId'
+        : 'tasmota.topic';
     for (const key of uniqueKeys(device)) {
       const owner = owners.get(key);
       if (owner) {
@@ -477,6 +537,7 @@ function uniqueKeys(device: Device): string[] {
       `shelly-prefix:${shellyTopicPrefix(device.shelly)}`,
     ];
   }
+  if (device.fronius) return [`fronius:${device.fronius.deviceId}`];
   if (device.tasmota) {
     return [
       `tasmota-topic:${device.tasmota.topic}`,
@@ -487,21 +548,30 @@ function uniqueKeys(device: Device): string[] {
 }
 
 function identityOf(device: Device): string {
-  return device.shelly?.deviceId ?? device.tasmota?.topic ?? device.id;
+  return (
+    device.shelly?.deviceId ??
+    device.tasmota?.topic ??
+    device.fronius?.deviceId ??
+    device.id
+  );
 }
 
 function identityOfEntry(entry: ConfigFileDeviceDto): string {
-  return entry.type === 'tasmota'
-    ? entry.tasmota!.topic
-    : entry.shelly!.deviceId.toLowerCase();
+  if (entry.type === 'tasmota') return entry.tasmota!.topic;
+  if (entry.type === 'fronius-gen24') return entry.fronius!.deviceId;
+  return entry.shelly!.deviceId.toLowerCase();
 }
 
 function identityField(entry: ConfigFileDeviceDto): string {
-  return entry.type === 'tasmota' ? 'tasmota.topic' : 'shelly.deviceId';
+  if (entry.type === 'tasmota') return 'tasmota.topic';
+  if (entry.type === 'fronius-gen24') return 'fronius.deviceId';
+  return 'shelly.deviceId';
 }
 
-function family(device: { type: string }): 'shelly' | 'tasmota' {
-  return device.type === 'tasmota' ? 'tasmota' : 'shelly';
+function family(device: { type: string }): 'shelly' | 'tasmota' | 'fronius' {
+  if (device.type === 'tasmota') return 'tasmota';
+  if (device.type === 'fronius-gen24') return 'fronius';
+  return 'shelly';
 }
 
 /** Ugyanaz-e a két eszköz, az energia időbélyegét nem számítva. */
@@ -513,6 +583,7 @@ function sameDevice(a: Device, b: Device): boolean {
         s.meter ? { ...s, meter: { ...s.meter, energyUpdatedAt: '' } } : s,
       ),
       channels: d.channels?.map((c) => ({ ...c, energyUpdatedAt: '' })),
+      inverter: d.inverter && { ...d.inverter, energyUpdatedAt: '' },
     });
   return normalize(a) === normalize(b);
 }

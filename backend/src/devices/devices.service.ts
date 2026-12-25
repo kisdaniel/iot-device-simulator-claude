@@ -3,6 +3,9 @@ import {
   type Device,
   type DeviceView,
   defaultTasmotaTopic,
+  type EnergyChannelState,
+  type FroniusConfig,
+  isShellyType,
   type MqttLogEntry,
   isEnergyMeterType,
   SHELLY_CHANNEL_COUNT,
@@ -25,11 +28,13 @@ import {
 } from '@nestjs/common';
 import { EventBus } from '../events/event-bus.service.js';
 import { defaultChannel } from '../simulation/channel.js';
+import { defaultInverter } from '../simulation/inverter.js';
 import { defaultMeter } from '../simulation/meter.js';
 import { SimulationService } from '../simulation/simulation.service.js';
 import { DeviceStore } from '../storage/device.store.js';
 import type {
   ChannelPatch,
+  InverterPatch,
   MeterPatch,
   SensorPatch,
 } from '../simulation/device-profile.js';
@@ -37,10 +42,13 @@ import { resizeSensors } from '../simulation/sensors.js';
 import type {
   AddonDto,
   CreateDeviceDto,
+  CreateFroniusDto,
   SetChannelDto,
+  SetInverterDto,
   SetMeterDto,
   SetSensorDto,
   UpdateDeviceDto,
+  UpdateFroniusDto,
   UpdateShellyDto,
   UpdateTasmotaDto,
 } from './devices.dto.js';
@@ -70,7 +78,9 @@ export class DevicesService {
     const device =
       dto.type === 'tasmota'
         ? this.newTasmota(dto, mac)
-        : this.newShelly(dto, mac);
+        : dto.type === 'fronius-gen24'
+          ? this.newFronius(dto, mac)
+          : this.newShelly(dto, mac);
     await this.store.insert(device);
     return this.publish(this.simulation.load(device));
   }
@@ -81,6 +91,7 @@ export class DevicesService {
     if (dto.name !== undefined) device.name = dto.name.trim();
     if (dto.shelly) this.applyShelly(device, dto.shelly);
     if (dto.tasmota) this.applyTasmota(device, dto.tasmota);
+    if (dto.fronius) this.applyFronius(device, dto.fronius);
 
     const structure = (d: Device) =>
       JSON.stringify([
@@ -96,7 +107,7 @@ export class DevicesService {
   }
 
   private newShelly(dto: CreateDeviceDto, randomMac: string): Device {
-    if (!dto.shelly || dto.tasmota || dto.type === 'tasmota') {
+    if (!dto.shelly || dto.tasmota || dto.fronius || !isShellyType(dto.type)) {
       throw new BadRequestException(
         'Shelly típushoz csak shelly beállítás adható meg.',
       );
@@ -150,9 +161,81 @@ export class DevicesService {
     };
   }
 
+  private newFronius(dto: CreateDeviceDto, randomMac: string): Device {
+    if (dto.shelly || dto.tasmota) {
+      throw new BadRequestException(
+        'Fronius típushoz csak fronius beállítás adható meg.',
+      );
+    }
+    const f: CreateFroniusDto = dto.fronius ?? {};
+    const now = new Date();
+    const config: FroniusConfig = {
+      deviceId: f.deviceId ?? `gen24-${randomMac.slice(-6)}`,
+      phases: f.phases ?? 3,
+      inverterDeviceId: f.inverterDeviceId ?? 1,
+      hasMeter: f.hasMeter ?? true,
+      meterDeviceId: f.meterDeviceId ?? 0,
+      hasBattery: f.hasBattery ?? true,
+    };
+    this.assertFronius(config);
+    return {
+      id: randomUUID(),
+      name: dto.name.trim(),
+      type: 'fronius-gen24',
+      enabled: dto.enabled ?? true,
+      fronius: config,
+      switches: [],
+      sensors: [],
+      ...froniusChannels(config, [], now),
+      inverter: defaultInverter(now),
+    };
+  }
+
+  private applyFronius(device: Device, dto: UpdateFroniusDto): void {
+    if (!device.fronius) {
+      throw new BadRequestException('Az eszköz nem Fronius inverter.');
+    }
+    const config: FroniusConfig = { ...device.fronius };
+    for (const key of [
+      'phases',
+      'inverterDeviceId',
+      'hasMeter',
+      'meterDeviceId',
+      'hasBattery',
+    ] as const) {
+      if (dto[key] !== undefined) Object.assign(config, { [key]: dto[key] });
+    }
+    this.assertFronius(config, device.id);
+    device.fronius = config;
+    const { channels } = froniusChannels(
+      config,
+      device.channels ?? [],
+      new Date(),
+    );
+    if (channels) device.channels = channels;
+    else delete device.channels;
+  }
+
+  /** Az útvonal-azonosító egyedi; a mérő és az inverter azonosítója eltér. */
+  private assertFronius(config: FroniusConfig, selfId?: string): void {
+    if (config.hasMeter && config.meterDeviceId === config.inverterDeviceId) {
+      throw new BadRequestException(
+        'A Smart Meter és az inverter azonosítója nem lehet azonos.',
+      );
+    }
+    for (const other of this.simulation.list()) {
+      if (other.id === selfId || !other.fronius) continue;
+      if (other.fronius.deviceId === config.deviceId) {
+        throw new ConflictException(
+          `A(z) ${config.deviceId} Fronius azonosító már foglalt (${other.name}).`,
+        );
+      }
+    }
+  }
+
   private newTasmota(dto: CreateDeviceDto, randomMac: string): Device {
     const t = dto.tasmota;
-    if (!t || dto.shelly) {
+    if (!t || dto.shelly || dto.fronius) {
       throw new BadRequestException(
         'Tasmota típushoz csak tasmota beállítás adható meg.',
       );
@@ -312,6 +395,23 @@ export class DevicesService {
     return this.simulation.setChannel(id, index, patch);
   }
 
+  setInverter(id: string, dto: SetInverterDto): DeviceView {
+    if (!this.get(id).inverter) {
+      throw new BadRequestException('Az eszköznek nincs invertere.');
+    }
+    const patch: InverterPatch = {};
+    for (const key of [
+      'pvPower',
+      'batteryPower',
+      'soc',
+      'voltages',
+      'energyTotalWh',
+    ] as const) {
+      if (dto[key] !== undefined) Object.assign(patch, { [key]: dto[key] });
+    }
+    return this.simulation.setInverter(id, patch);
+  }
+
   resetChannelEnergy(id: string, index: number): DeviceView {
     this.requireChannel(id, index);
     return this.simulation.resetChannelEnergy(id, index);
@@ -406,6 +506,25 @@ function assertMeterOptions(
       'Mérőprofil csak Shelly 3EM-63-nál adható meg.',
     );
   }
+}
+
+/**
+ * A Smart Meter fázisai a Fronius beállítása szerint: mérő nélkül nincs csatorna,
+ * különben a fázisszámnak megfelelő; a meglévők állapota megmarad.
+ */
+export function froniusChannels(
+  config: FroniusConfig,
+  existing: readonly EnergyChannelState[],
+  now: Date,
+): Pick<Device, 'channels'> {
+  if (!config.hasMeter) return {};
+  return {
+    channels: Array.from({ length: config.phases }, (_, i) =>
+      structuredClone(
+        existing.find((c) => c.index === i) ?? defaultChannel(i, now),
+      ),
+    ),
+  };
 }
 
 /** Kikapcsolt Add-onon nincs hőmérő; bekapcsolva legalább egy kell. */
