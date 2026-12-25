@@ -1,7 +1,8 @@
 <p class="small text-secondary mb-3">
   Előjeles teljesítmény: <strong>+</strong> vételezés, <strong>−</strong> visszatáplálás.
-  Komponensek:
-  <code>{{ components() }}</code>
+  @if (components()) {
+    Komponensek: <code>{{ components() }}</code>
+  }
 </p>
 
 <div class="table-responsive">

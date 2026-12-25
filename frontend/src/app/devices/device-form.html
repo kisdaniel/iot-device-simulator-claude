@@ -30,9 +30,10 @@
                   <option value="shelly-2pm">Shelly 2PM (2 kapcsoló)</option>
                   <option value="shelly-3em-63">Shelly 3EM-63T Gen3 (háromfázisú mérő)</option>
                   <option value="tasmota">Tasmota</option>
+                  <option value="fronius-gen24">Fronius GEN24 inverter (+ Smart Meter)</option>
                 </select>
               </div>
-              @if (!isTasmota()) {
+              @if (isShelly()) {
                 <div class="col-sm-6" formGroupName="shelly">
                   <label for="generation" class="form-label">Generáció</label>
                   <select id="generation" class="form-select" formControlName="generation">
@@ -58,33 +59,115 @@
                 <div class="invalid-feedback">A név kötelező, legfeljebb 64 karakter.</div>
               </div>
 
-              <div class="col-sm-6">
-                <label for="mac" class="form-label">MAC-cím</label>
-                <div class="input-group has-validation">
-                  <input
-                    id="mac"
-                    type="text"
-                    class="form-control font-monospace"
-                    formControlName="mac"
-                    maxlength="12"
-                    [class.is-invalid]="invalid('mac')"
-                  />
-                  @if (!editing()) {
-                    <button
-                      type="button"
-                      class="btn btn-outline-secondary"
-                      title="Új véletlen MAC-cím"
-                      aria-label="Új véletlen MAC-cím"
-                      (click)="newMac()"
-                    >
-                      <i class="bi bi-shuffle" aria-hidden="true"></i>
-                    </button>
-                  }
-                  <div class="invalid-feedback">12 hexadecimális jegy, elválasztó nélkül.</div>
+              @if (!isFronius()) {
+                <div class="col-sm-6">
+                  <label for="mac" class="form-label">MAC-cím</label>
+                  <div class="input-group has-validation">
+                    <input
+                      id="mac"
+                      type="text"
+                      class="form-control font-monospace"
+                      formControlName="mac"
+                      maxlength="12"
+                      [class.is-invalid]="invalid('mac')"
+                    />
+                    @if (!editing()) {
+                      <button
+                        type="button"
+                        class="btn btn-outline-secondary"
+                        title="Új véletlen MAC-cím"
+                        aria-label="Új véletlen MAC-cím"
+                        (click)="newMac()"
+                      >
+                        <i class="bi bi-shuffle" aria-hidden="true"></i>
+                      </button>
+                    }
+                    <div class="invalid-feedback">12 hexadecimális jegy, elválasztó nélkül.</div>
+                  </div>
                 </div>
-              </div>
+              }
 
-              @if (isTasmota()) {
+              @if (isFronius()) {
+                <ng-container formGroupName="fronius">
+                  <div class="col-sm-6">
+                    <label for="froniusDeviceId" class="form-label">Azonosító (útvonal)</label>
+                    <input
+                      id="froniusDeviceId"
+                      type="text"
+                      class="form-control font-monospace"
+                      formControlName="deviceId"
+                      [class.is-invalid]="invalid('fronius.deviceId')"
+                    />
+                    <div class="form-text">
+                      A Solar API címe: <code>{{ froniusUrl() }}</code>
+                    </div>
+                    <div class="invalid-feedback">
+                      Kisbetű, szám és kötőjel, legfeljebb 63 karakter.
+                    </div>
+                  </div>
+                  <div class="col-sm-6">
+                    <label for="phases" class="form-label">Inverter</label>
+                    <select id="phases" class="form-select" formControlName="phases">
+                      <option [ngValue]="3">Symo GEN24 (háromfázisú)</option>
+                      <option [ngValue]="1">Primo GEN24 (egyfázisú)</option>
+                    </select>
+                  </div>
+                  <div class="col-12 d-flex flex-wrap gap-4">
+                    <div class="form-check form-switch">
+                      <input
+                        id="hasMeter"
+                        class="form-check-input"
+                        type="checkbox"
+                        role="switch"
+                        formControlName="hasMeter"
+                      />
+                      <label for="hasMeter" class="form-check-label"
+                        >Smart Meter a betáplálási ponton</label
+                      >
+                    </div>
+                    <div class="form-check form-switch">
+                      <input
+                        id="hasBattery"
+                        class="form-check-input"
+                        type="checkbox"
+                        role="switch"
+                        formControlName="hasBattery"
+                      />
+                      <label for="hasBattery" class="form-check-label"
+                        >Akkumulátor (GEN24 Plus)</label
+                      >
+                    </div>
+                  </div>
+                  <div class="col-sm-6">
+                    <label for="inverterDeviceId" class="form-label">Inverter azonosítója</label>
+                    <input
+                      id="inverterDeviceId"
+                      type="number"
+                      min="0"
+                      max="99"
+                      class="form-control"
+                      formControlName="inverterDeviceId"
+                      [class.is-invalid]="invalid('fronius.inverterDeviceId')"
+                    />
+                    <div class="form-text">A Solar API <code>DeviceId</code> értéke (alap: 1).</div>
+                  </div>
+                  @if (form.controls.fronius.controls.hasMeter.value) {
+                    <div class="col-sm-6">
+                      <label for="meterDeviceId" class="form-label">Smart Meter azonosítója</label>
+                      <input
+                        id="meterDeviceId"
+                        type="number"
+                        min="0"
+                        max="99"
+                        class="form-control"
+                        formControlName="meterDeviceId"
+                        [class.is-invalid]="invalid('fronius.meterDeviceId')"
+                      />
+                      <div class="form-text">Alap: 0; nem egyezhet az inverterével.</div>
+                    </div>
+                  }
+                </ng-container>
+              } @else if (isTasmota()) {
                 <ng-container formGroupName="tasmota">
                   <div class="col-sm-6">
                     <label for="topic" class="form-label">Topic</label>
@@ -379,10 +462,13 @@
 
     <div class="col-lg-5">
       <div class="card">
-        <div class="card-header">Létrejövő topicok</div>
+        <div class="card-header">
+          {{ isFronius() ? 'Solar API végpontok' : 'Létrejövő topicok' }}
+        </div>
         <div class="card-body">
           <p class="small mb-2">
-            {{ isTasmota() ? 'Topic' : 'Eszközazonosító' }}: <code>{{ preview().identity }}</code>
+            {{ isTasmota() ? 'Topic' : isFronius() ? 'Solar API' : 'Eszközazonosító' }}:
+            <code>{{ preview().identity }}</code>
           </p>
           <ul class="list-unstyled small mb-0">
             @for (row of preview().topics; track row.topic) {

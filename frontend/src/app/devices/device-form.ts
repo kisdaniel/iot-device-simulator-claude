@@ -7,7 +7,10 @@ import {
   type Device,
   type DeviceType,
   defaultTasmotaTopic,
+  FRONIUS_DEVICE_ID_PATTERN,
+  froniusBasePath,
   isEnergyMeterType,
+  isShellyType,
   SHELLY_ADDON_MAX_SENSORS,
   SHELLY_CHANNEL_COUNT,
   SHELLY_MODELS,
@@ -82,6 +85,17 @@ export class DeviceForm {
       sensorCount: [1],
       emProfile: ['triphase' as ShellyEmProfile],
     }),
+    fronius: this.fb.nonNullable.group({
+      deviceId: [
+        `gen24-${randomMac().slice(-6)}`,
+        [Validators.required, Validators.pattern(FRONIUS_DEVICE_ID_PATTERN)],
+      ],
+      phases: [3 as 1 | 3],
+      hasMeter: [true],
+      hasBattery: [true],
+      inverterDeviceId: [1, [Validators.required, Validators.min(0), Validators.max(99)]],
+      meterDeviceId: [0, [Validators.required, Validators.min(0), Validators.max(99)]],
+    }),
     tasmota: this.fb.nonNullable.group({
       topic: ['', [Validators.maxLength(64), Validators.pattern(TASMOTA_TOPIC)]],
       fullTopic: [
@@ -122,12 +136,18 @@ export class DeviceForm {
     () => this.editing() && this.store.loaded() && !this.device(),
   );
   protected readonly isTasmota = computed(() => this.raw().type === 'tasmota');
+  protected readonly isFronius = computed(() => this.raw().type === 'fronius-gen24');
+  protected readonly isShelly = computed(() => isShellyType(this.raw().type));
+  /** A Solar API teljes címe a böngésző szerint (a szimulátor ugyanezen a címen fut élesben). */
+  protected readonly froniusUrl = computed(
+    () => `${location.origin}${froniusBasePath(this.raw().fronius)}/solar_api/v1/…`,
+  );
   /** Csak mérő (Shelly 3EM-63): nincs kapcsoló, nincs Add-on, van mérőprofil. */
   protected readonly isMeter = computed(() => isEnergyMeterType(this.raw().type));
   /** A kiválasztott Shelly típus generációi (a 3EM-63 csak Gen3). */
   protected readonly generations = computed(() => {
     const type = this.raw().type;
-    return type === 'tasmota' ? [] : SHELLY_TYPE_GENERATIONS[type];
+    return isShellyType(type) ? SHELLY_TYPE_GENERATIONS[type] : [];
   });
 
   protected readonly busy = signal(false);
@@ -143,6 +163,26 @@ export class DeviceForm {
   protected readonly draft = computed((): Device => {
     const v = this.raw();
     const mac = MAC.test(v.mac) ? v.mac : '000000000000';
+    if (v.type === 'fronius-gen24') {
+      const f = v.fronius;
+      const phases = Number(f.phases) as 1 | 3;
+      return {
+        id: '',
+        name: v.name,
+        type: 'fronius-gen24',
+        enabled: true,
+        fronius: {
+          deviceId: f.deviceId,
+          phases,
+          inverterDeviceId: Number(f.inverterDeviceId),
+          hasMeter: f.hasMeter,
+          meterDeviceId: Number(f.meterDeviceId),
+          hasBattery: f.hasBattery,
+        },
+        switches: [],
+        sensors: [],
+      };
+    }
     if (v.type === 'tasmota') {
       const t = v.tasmota;
       return {
@@ -229,7 +269,9 @@ export class DeviceForm {
   protected readonly preview = computed(() => {
     const device = this.draft();
     return {
-      identity: device.shelly?.deviceId ?? device.tasmota?.topic ?? '',
+      identity: device.fronius
+        ? `${froniusBasePath(device.fronius)}/solar_api/v1/…`
+        : (device.shelly?.deviceId ?? device.tasmota?.topic ?? ''),
       topics: deviceTopics(device),
     };
   });
@@ -246,6 +288,7 @@ export class DeviceForm {
         d.tasmota?.hasEnergy,
         d.shelly?.addon,
         d.shelly?.emProfile,
+        d.fronius,
       ]);
     return layout(device) !== layout(draft);
   });
@@ -256,10 +299,21 @@ export class DeviceForm {
     // A típushoz nem tartozó csoport letiltva: így nem számít a validációba.
     effect(() => {
       const tasmota = this.isTasmota();
-      const { shelly, tasmota: group } = this.form.controls;
-      if (tasmota) {
+      const fronius = this.isFronius();
+      const { shelly, tasmota: group, fronius: froniusGroup, mac } = this.form.controls;
+      if (fronius) {
+        froniusGroup.enable({ emitEvent: false });
+        // Az azonosító felvétel után nem változhat.
+        if (this.editing()) froniusGroup.controls.deviceId.disable({ emitEvent: false });
+        mac.disable({ emitEvent: false });
+      } else {
+        froniusGroup.disable({ emitEvent: false });
+        if (!this.editing()) mac.enable({ emitEvent: false });
+      }
+      if (tasmota || fronius) {
         shelly.disable({ emitEvent: false });
-        group.enable({ emitEvent: false });
+        if (tasmota) group.enable({ emitEvent: false });
+        else group.disable({ emitEvent: false });
       } else {
         group.disable({ emitEvent: false });
         shelly.enable({ emitEvent: false });
@@ -289,7 +343,7 @@ export class DeviceForm {
   /** A generáció terméknév a kiválasztott Shelly típussal, pl. „Shelly 1PM Gen3”. */
   protected generationName(generation: ShellyGeneration): string {
     const type = this.raw().type;
-    return type === 'tasmota' ? '' : SHELLY_MODELS[type][generation].name;
+    return isShellyType(type) ? SHELLY_MODELS[type][generation].name : '';
   }
 
   protected newMac(): void {
@@ -328,6 +382,14 @@ export class DeviceForm {
   private createRequest(): CreateDeviceRequest {
     const v = this.form.getRawValue();
     const name = v.name.trim();
+    if (v.type === 'fronius-gen24') {
+      return {
+        name,
+        type: 'fronius-gen24',
+        enabled: v.enabled,
+        fronius: { deviceId: v.fronius.deviceId.trim(), ...this.froniusFields() },
+      };
+    }
     if (v.type === 'tasmota') {
       return {
         name,
@@ -347,9 +409,21 @@ export class DeviceForm {
   private updateRequest(): UpdateDeviceRequest {
     const v = this.form.getRawValue();
     const name = v.name.trim();
+    if (v.type === 'fronius-gen24') return { name, fronius: this.froniusFields() };
     return v.type === 'tasmota'
       ? { name, tasmota: this.tasmotaFields() }
       : { name, shelly: this.shellyFields() };
+  }
+
+  private froniusFields() {
+    const f = this.form.controls.fronius.getRawValue();
+    return {
+      phases: Number(f.phases) as 1 | 3,
+      hasMeter: f.hasMeter,
+      hasBattery: f.hasBattery,
+      inverterDeviceId: Number(f.inverterDeviceId),
+      meterDeviceId: Number(f.meterDeviceId),
+    };
   }
 
   private shellyFields() {
@@ -388,7 +462,10 @@ export class DeviceForm {
 
   private fill(device: Device): void {
     const common = { type: device.type, name: device.name, enabled: device.enabled };
-    if (device.tasmota) {
+    if (device.fronius) {
+      this.form.patchValue({ ...common, fronius: { ...device.fronius } });
+      this.form.controls.fronius.controls.deviceId.disable();
+    } else if (device.tasmota) {
       const t = device.tasmota;
       this.form.patchValue({
         ...common,

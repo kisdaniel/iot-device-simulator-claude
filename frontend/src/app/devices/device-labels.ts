@@ -1,5 +1,6 @@
 import {
   type Device,
+  froniusBasePath,
   SHELLY_ADDON_FIRST_ID,
   SHELLY_MODELS,
   type ShellyDeviceType,
@@ -12,14 +13,18 @@ import {
 } from '@iot-sim/shared';
 
 /** Megjelenített típusnév, pl. „Shelly 1PM Gen3”. */
-export function typeLabel(device: Pick<Device, 'type' | 'shelly'>): string {
+export function typeLabel(device: Pick<Device, 'type' | 'shelly' | 'fronius'>): string {
+  if (device.fronius) {
+    return `Fronius ${device.fronius.phases === 3 ? 'Symo' : 'Primo'} GEN24${device.fronius.hasBattery ? ' Plus' : ''}`;
+  }
   if (device.type === 'tasmota') return 'Tasmota';
+  if (device.type === 'fronius-gen24') return 'Fronius GEN24';
   const generation = device.shelly?.generation ?? 2;
   return SHELLY_MODELS[device.type as ShellyDeviceType][generation].name;
 }
 
 export function identity(device: Device): string {
-  return device.shelly?.deviceId ?? device.tasmota?.topic ?? '';
+  return device.shelly?.deviceId ?? device.tasmota?.topic ?? device.fronius?.deviceId ?? '';
 }
 
 export function switchLabel(device: Device, index: number): string {
@@ -43,6 +48,7 @@ export function sensorKey(device: Device, index: number): string {
 
 /** Egy mérőcsatorna neve: triphase profilban „A fázis”, monophase-ban „Csatorna 1”. */
 export function channelLabel(device: Device, index: number): string {
+  if (device.fronius) return device.fronius.phases === 3 ? `L${index + 1} fázis` : 'Hálózat';
   return (device.shelly?.emProfile ?? 'triphase') === 'triphase'
     ? `${'ABC'[index] ?? index + 1} fázis`
     : `Csatorna ${index + 1}`;
@@ -51,7 +57,7 @@ export function channelLabel(device: Device, index: number): string {
 /** A mérőcsatornák komponensei a protokollban (3EM-63), a profil szerint. */
 export function channelComponents(device: Device): { power: string[]; data: string[] } {
   const channels = device.channels ?? [];
-  if (channels.length === 0) return { power: [], data: [] };
+  if (channels.length === 0 || !device.shelly) return { power: [], data: [] };
   if ((device.shelly?.emProfile ?? 'triphase') === 'triphase') {
     return { power: ['em:0'], data: ['emdata:0'] };
   }
@@ -63,7 +69,42 @@ export function channelComponents(device: Device): { power: string[]; data: stri
 
 /** Az eszköz MQTT topicjai a típusa és a beállításai szerint. */
 export function deviceTopics(device: Device): TopicRow[] {
+  if (device.fronius) return froniusEndpoints(device);
   return device.type === 'tasmota' ? tasmotaTopics(device) : shellyTopics(device);
+}
+
+/** A Fronius Solar API végpontjai a szimulátoron (HTTP GET). */
+export function froniusEndpoints(device: Device): TopicRow[] {
+  const config = device.fronius;
+  if (!config) return [];
+  const base = `${froniusBasePath(config)}/solar_api/v1`;
+  const rows: TopicRow[] = [
+    {
+      topic: `${base}/GetPowerFlowRealtimeData.fcgi`,
+      direction: 'be',
+      description: 'Teljesítményfolyam: napelem, akku, hálózat, fogyasztás, töltöttség',
+    },
+    {
+      topic: `${base}/GetInverterRealtimeData.cgi?Scope=Device&DeviceId=${config.inverterDeviceId}&DataCollection=CommonInverterData`,
+      direction: 'be',
+      description: 'Inverter: AC teljesítmény, feszültség, áram, leadott energia',
+    },
+  ];
+  if (config.phases === 3) {
+    rows.push({
+      topic: `${base}/GetInverterRealtimeData.cgi?Scope=Device&DeviceId=${config.inverterDeviceId}&DataCollection=3PInverterData`,
+      direction: 'be',
+      description: 'Inverter fázisonként: áram és feszültség',
+    });
+  }
+  if (config.hasMeter) {
+    rows.push({
+      topic: `${base}/GetMeterRealtimeData.cgi?Scope=System`,
+      direction: 'be',
+      description: `Smart Meter (DeviceId ${config.meterDeviceId}): fázisonkénti teljesítmény, feszültség, áram, energia`,
+    });
+  }
+  return rows;
 }
 
 /** A Tasmota topicjai: cmnd (be), stat és tele (ki). */
