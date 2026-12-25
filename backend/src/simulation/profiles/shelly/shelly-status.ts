@@ -9,6 +9,7 @@ import {
 } from '@iot-sim/shared';
 import { readMeter, round } from '../../meter.js';
 import { reportedTemperature } from '../../sensors.js';
+import { emComponents } from './shelly-em.js';
 
 /** A szimulált eszköz belső hőmérséklete: rögzített, nem állítható. */
 const DEVICE_TEMPERATURE_C = 45;
@@ -188,6 +189,7 @@ export function fullStatus(
     );
   for (const state of device.sensors)
     status[`temperature:${temperatureId(state)}`] = temperatureStatus(state);
+  Object.assign(status, emComponents(device, now));
   return status;
 }
 

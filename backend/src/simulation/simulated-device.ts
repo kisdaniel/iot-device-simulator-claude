@@ -8,11 +8,13 @@ import type {
 } from '../mqtt/mqtt-gateway.service.js';
 import type {
   ChangeSource,
+  ChannelPatch,
   DeviceProfile,
   MeterPatch,
   ProfileContext,
   SensorPatch,
 } from './device-profile.js';
+import { commitChannel } from './channel.js';
 import { commitDeviceEnergy, meterActive } from './meter.js';
 
 export interface SimulatedDeviceOptions {
@@ -54,6 +56,7 @@ export class SimulatedDevice {
       setSwitch: (index, output, source) =>
         this.setSwitch(index, output, source),
       resetEnergy: (index) => this.resetEnergy(index),
+      resetChannelEnergy: (index) => this.resetChannelEnergy(index),
       saveConfig: () => this.options.onConfigChange(this),
       memory: this.memory,
     } as Omit<ProfileContext, 'startedAt'> as ProfileContext;
@@ -179,6 +182,26 @@ export class SimulatedDevice {
     return before.meter!.energyTotalWh;
   }
 
+  /** Energiamérő-csatorna mezői; a számlálók előbb a régi teljesítménnyel rögzülnek. */
+  setChannel(index: number, patch: ChannelPatch): void {
+    const state = this.channel(index);
+    this.updateChannels(() => Object.assign(state, patch));
+  }
+
+  /** A csatornák számlálóinak nullázása (index nélkül mindegyiké). */
+  resetChannelEnergy(index?: number): void {
+    const targets =
+      index === undefined
+        ? (this.device.channels ?? [])
+        : [this.channel(index)];
+    this.updateChannels(() => {
+      for (const state of targets) {
+        state.energyImportWh = 0;
+        state.energyExportWh = 0;
+      }
+    });
+  }
+
   /** Hőmérő értéke vagy hibaállapota; lekapcsolt eszközön is állítható. */
   setSensor(index: number, patch: SensorPatch): void {
     const state = this.device.sensors.find((s) => s.index === index);
@@ -197,13 +220,38 @@ export class SimulatedDevice {
   /** Rögzíti az összes számlálót a megadott pillanatig (mentés előtt). */
   commitEnergy(now: Date): void {
     commitDeviceEnergy(this.device, now);
+    for (const state of this.device.channels ?? []) commitChannel(state, now);
   }
 
   /** Igaz, ha valamelyik kimenet éppen fogyaszt, azaz a számláló nő. */
   get isConsuming(): boolean {
-    return this.device.switches.some(
-      (s) => (s.meter?.loadPower ?? 0) > 0 && meterActive(this.device, s),
+    return (
+      this.device.switches.some(
+        (s) => (s.meter?.loadPower ?? 0) > 0 && meterActive(this.device, s),
+      ) || (this.device.channels ?? []).some((c) => c.power !== 0)
     );
+  }
+
+  private channel(index: number) {
+    const state = this.device.channels?.find((c) => c.index === index);
+    if (!state)
+      throw new RangeError(`Nincs ${index}. mérőcsatorna az eszközön.`);
+    return state;
+  }
+
+  private updateChannels(change: () => void): void {
+    const now = new Date();
+    const channels = this.device.channels ?? [];
+    for (const state of channels) commitChannel(state, now);
+    const before = structuredClone(channels);
+    change();
+    const profile = this.profile;
+    if (this.online && profile?.onChannelsChanged) {
+      this.guard('onChannelsChanged', () =>
+        profile.onChannelsChanged!(this.ctx, before),
+      );
+    }
+    this.options.onStateChange(this);
   }
 
   private switch(index: number) {

@@ -1,5 +1,6 @@
 import type {
   Device,
+  EnergyChannelState,
   MeterState,
   ShellyConfig,
   SwitchState,
@@ -40,9 +41,15 @@ export function deviceIdentity(device: Device): string {
   return device.shelly?.deviceId ?? device.tasmota?.topic ?? device.id;
 }
 
+/** A `devices.state` oszlop tartalma. */
+interface StoredState {
+  channels?: EnergyChannelState[];
+}
+
 /** Adatbázissorokból a közös `Device` típus. */
 export function toDevice(entity: DeviceEntity): Device {
   const config = JSON.parse(entity.config) as ShellyConfig | TasmotaConfig;
+  const state = entity.state ? (JSON.parse(entity.state) as StoredState) : {};
   return {
     id: entity.id,
     name: entity.name,
@@ -62,7 +69,15 @@ export function toDevice(entity: DeviceEntity): Device {
         tC: s.tc,
         error: s.error,
       })),
+    ...(state.channels ? { channels: state.channels } : {}),
   };
+}
+
+/** A `devices.state` oszlop egy `Device`-ból; NULL, ha nincs típusfüggő állapot. */
+export function stateColumn(device: Device): string | null {
+  const state: StoredState = {};
+  if (device.channels) state.channels = device.channels;
+  return Object.keys(state).length > 0 ? JSON.stringify(state) : null;
 }
 
 export function toSwitchEntity(
@@ -107,7 +122,10 @@ export function toSensorEntity(
 /** A `devices` sor oszlopai egy `Device`-ból (kapcsolók és szenzorok nélkül). */
 export function deviceColumns(
   device: Device,
-): Pick<DeviceEntity, 'name' | 'type' | 'enabled' | 'config' | 'identity'> {
+): Pick<
+  DeviceEntity,
+  'name' | 'type' | 'enabled' | 'config' | 'identity' | 'state'
+> {
   return {
     name: device.name,
     type: device.type,
@@ -116,5 +134,6 @@ export function deviceColumns(
       device.type === 'tasmota' ? device.tasmota : device.shelly,
     ),
     identity: deviceIdentity(device),
+    state: stateColumn(device),
   };
 }

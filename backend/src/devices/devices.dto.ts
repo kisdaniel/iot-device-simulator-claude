@@ -1,6 +1,9 @@
 import {
+  CHANNEL_POWER_MAX,
   type DeviceType,
   SHELLY_ADDON_MAX_SENSORS,
+  SHELLY_EM_PROFILES,
+  type ShellyEmProfile,
   SHELLY_DEVICE_TYPES,
   SHELLY_GENERATIONS,
   type ShellyGeneration,
@@ -96,6 +99,17 @@ export class CreateShellyDto {
   @ValidateNested()
   @Type(() => AddonDto)
   addon?: AddonDto;
+
+  @ApiPropertyOptional({
+    enum: SHELLY_EM_PROFILES,
+    description:
+      'Csak Shelly 3EM-63: triphase (em:0, emdata:0) vagy monophase (em1:0..2)',
+  })
+  @IsOptional()
+  @IsIn(SHELLY_EM_PROFILES, {
+    message: 'a mérőprofil triphase vagy monophase lehet',
+  })
+  emProfile?: ShellyEmProfile;
 }
 
 export const DEVICE_TYPES: readonly DeviceType[] = [
@@ -285,6 +299,17 @@ export class UpdateShellyDto {
   @ValidateNested()
   @Type(() => AddonDto)
   addon?: AddonDto;
+
+  @ApiPropertyOptional({
+    enum: SHELLY_EM_PROFILES,
+    description:
+      'Csak Shelly 3EM-63: triphase (em:0, emdata:0) vagy monophase (em1:0..2)',
+  })
+  @IsOptional()
+  @IsIn(SHELLY_EM_PROFILES, {
+    message: 'a mérőprofil triphase vagy monophase lehet',
+  })
+  emProfile?: ShellyEmProfile;
 }
 
 export class UpdateDeviceDto {
@@ -385,4 +410,63 @@ export class SetSensorDto {
   @IsOptional()
   @IsIn(['read', 'out_of_range'])
   error?: TemperatureError | null;
+}
+
+/** Egy energiamérő-csatorna (fázis) állítható mezői; csak a megadottak változnak. */
+export class SetChannelDto {
+  @ApiPropertyOptional({
+    description: 'W, előjeles: + vételezés, − visszatáplálás',
+    example: 850,
+  })
+  @IsOptional()
+  @IsNumber({}, { message: 'a teljesítmény szám (W)' })
+  @Min(-CHANNEL_POWER_MAX)
+  @Max(CHANNEL_POWER_MAX)
+  power?: number;
+
+  @ApiPropertyOptional({ description: 'V', example: 230 })
+  @IsOptional()
+  @IsNumber({}, { message: 'a feszültség szám (V)' })
+  @Min(0)
+  @Max(300)
+  voltage?: number;
+
+  @ApiPropertyOptional({ example: 0.95 })
+  @IsOptional()
+  @IsNumber({}, { message: 'a teljesítménytényező szám' })
+  @Min(0)
+  @Max(1)
+  powerFactor?: number;
+
+  @ApiPropertyOptional({ description: 'Hz', example: 50 })
+  @IsOptional()
+  @IsNumber({}, { message: 'a frekvencia szám (Hz)' })
+  @Min(45)
+  @Max(65)
+  frequency?: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Number,
+    description: 'A; null: a teljesítményből számolt',
+  })
+  @IsOptional()
+  @IsNumber({}, { message: 'az áramerősség szám (A)' })
+  @Min(0)
+  @Max(100)
+  currentOverride?: number | null;
+
+  @ApiPropertyOptional({ description: 'Wh, a vételezett energia új értéke' })
+  @IsOptional()
+  @IsNumber({}, { message: 'a számláló értéke szám (Wh)' })
+  @Min(0)
+  @Max(1e12)
+  energyImportWh?: number;
+
+  @ApiPropertyOptional({ description: 'Wh, a visszatáplált energia új értéke' })
+  @IsOptional()
+  @IsNumber({}, { message: 'a számláló értéke szám (Wh)' })
+  @Min(0)
+  @Max(1e12)
+  energyExportWh?: number;
 }

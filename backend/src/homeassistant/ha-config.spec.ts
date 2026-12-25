@@ -1,5 +1,6 @@
 import type { Device } from '@iot-sim/shared';
 import { parse } from 'yaml';
+import { defaultChannel } from '../simulation/channel.js';
 import { defaultMeter } from '../simulation/meter.js';
 import { buildHomeAssistantConfig } from './ha-config.js';
 
@@ -214,5 +215,73 @@ describe('buildHomeAssistantConfig', () => {
     expect(result.warnings).toEqual([
       expect.stringContaining('le van kapcsolva'),
     ]);
+  });
+});
+
+describe('Home Assistant konfiguráció – Shelly 3EM-63', () => {
+  const now = new Date('2026-11-14T10:00:00Z');
+  function em(profile: 'triphase' | 'monophase'): Device {
+    return {
+      id: 'e1',
+      name: 'Főmérő',
+      type: 'shelly-3em-63',
+      enabled: true,
+      shelly: {
+        generation: 3,
+        deviceId: 'shelly3em63g3-a0b1c2d3e4f5',
+        topicPrefix: null,
+        rpcNtf: true,
+        statusNtf: true,
+        enableControl: true,
+        addon: { enabled: false, sensorCount: 0 },
+        emProfile: profile,
+      },
+      switches: [],
+      sensors: [],
+      channels: [0, 1, 2].map((index) => defaultChannel(index, now)),
+    };
+  }
+
+  it('triphase: fázisonkénti és összesített szenzorok az em:0 és emdata:0 topicról', () => {
+    const result = buildHomeAssistantConfig([em('triphase')], {
+      includeDiscovered: false,
+    });
+    const sensors = (parse(result.yaml) as { mqtt: { sensor: any[] } }).mqtt
+      .sensor;
+    expect(sensors).toHaveLength(18);
+    expect(
+      sensors.find((s) => s.name === 'C fázis teljesítmény'),
+    ).toMatchObject({
+      state_topic: 'shelly3em63g3-a0b1c2d3e4f5/status/em:0',
+      value_template: '{{ value_json.c_act_power }}',
+      unit_of_measurement: 'W',
+    });
+    expect(
+      sensors.find((s) => s.name === 'Visszatáplált energia'),
+    ).toMatchObject({
+      state_topic: 'shelly3em63g3-a0b1c2d3e4f5/status/emdata:0',
+      value_template: '{{ value_json.total_act_ret }}',
+      state_class: 'total_increasing',
+    });
+    expect((parse(result.yaml) as { mqtt: object }).mqtt).not.toHaveProperty(
+      'switch',
+    );
+  });
+
+  it('monophase: csatornánként em1:N és em1data:N', () => {
+    const sensors = (
+      parse(
+        buildHomeAssistantConfig([em('monophase')], {
+          includeDiscovered: false,
+        }).yaml,
+      ) as { mqtt: { sensor: any[] } }
+    ).mqtt.sensor;
+    expect(sensors).toHaveLength(15);
+    expect(
+      sensors.find((s) => s.name === 'Csatorna 2 teljesítmény'),
+    ).toMatchObject({
+      state_topic: 'shelly3em63g3-a0b1c2d3e4f5/status/em1:1',
+      value_template: '{{ value_json.act_power }}',
+    });
   });
 });

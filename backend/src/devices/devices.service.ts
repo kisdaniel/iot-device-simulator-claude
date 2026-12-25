@@ -4,7 +4,11 @@ import {
   type DeviceView,
   defaultTasmotaTopic,
   type MqttLogEntry,
+  isEnergyMeterType,
+  SHELLY_CHANNEL_COUNT,
+  SHELLY_MODELS,
   SHELLY_SWITCH_COUNT,
+  SHELLY_TYPE_GENERATIONS,
   type ShellyConfig,
   shellyDeviceId,
   shellyTopicPrefix,
@@ -20,14 +24,20 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventBus } from '../events/event-bus.service.js';
+import { defaultChannel } from '../simulation/channel.js';
 import { defaultMeter } from '../simulation/meter.js';
 import { SimulationService } from '../simulation/simulation.service.js';
 import { DeviceStore } from '../storage/device.store.js';
-import type { MeterPatch, SensorPatch } from '../simulation/device-profile.js';
+import type {
+  ChannelPatch,
+  MeterPatch,
+  SensorPatch,
+} from '../simulation/device-profile.js';
 import { resizeSensors } from '../simulation/sensors.js';
 import type {
   AddonDto,
   CreateDeviceDto,
+  SetChannelDto,
   SetMeterDto,
   SetSensorDto,
   UpdateDeviceDto,
@@ -92,6 +102,13 @@ export class DevicesService {
       );
     }
     const now = new Date();
+    const type = dto.type;
+    if (!SHELLY_TYPE_GENERATIONS[type].includes(dto.shelly.generation)) {
+      throw new BadRequestException(
+        `${SHELLY_MODELS[type][3].name}: csak ${SHELLY_TYPE_GENERATIONS[type].join(', ')}. generáció választható.`,
+      );
+    }
+    assertMeterOptions(type, dto.shelly);
     const mac = (dto.shelly.mac ?? randomMac).toLowerCase();
     const config: ShellyConfig = {
       generation: dto.shelly.generation,
@@ -101,6 +118,9 @@ export class DevicesService {
       statusNtf: dto.shelly.statusNtf ?? true,
       enableControl: dto.shelly.enableControl ?? true,
       addon: normalizeAddon(dto.shelly.addon),
+      ...(isEnergyMeterType(type)
+        ? { emProfile: dto.shelly.emProfile ?? 'triphase' }
+        : {}),
     };
     this.assertUniqueShelly(config);
     return {
@@ -119,6 +139,14 @@ export class DevicesService {
         }),
       ),
       sensors: resizeSensors([], config.addon.sensorCount),
+      ...(SHELLY_CHANNEL_COUNT[type] > 0
+        ? {
+            channels: Array.from(
+              { length: SHELLY_CHANNEL_COUNT[type] },
+              (_, i) => defaultChannel(i, now),
+            ),
+          }
+        : {}),
     };
   }
 
@@ -159,7 +187,12 @@ export class DevicesService {
     if (!device.shelly) {
       throw new BadRequestException('Az eszköz nem Shelly eszköz.');
     }
-    const { topicPrefix, rpcNtf, statusNtf, enableControl, addon } = dto;
+    const { topicPrefix, rpcNtf, statusNtf, enableControl, addon, emProfile } =
+      dto;
+    assertMeterOptions(device.type, dto);
+    if (emProfile !== undefined) {
+      device.shelly = { ...device.shelly, emProfile };
+    }
     if (addon !== undefined) {
       const normalized = normalizeAddon(addon);
       device.sensors = resizeSensors(device.sensors, normalized.sensorCount);
@@ -262,6 +295,34 @@ export class DevicesService {
     return this.simulation.setSensor(id, index, patch);
   }
 
+  setChannel(id: string, index: number, dto: SetChannelDto): DeviceView {
+    this.requireChannel(id, index);
+    const patch: ChannelPatch = {};
+    for (const key of [
+      'power',
+      'voltage',
+      'powerFactor',
+      'frequency',
+      'currentOverride',
+      'energyImportWh',
+      'energyExportWh',
+    ] as const) {
+      if (dto[key] !== undefined) Object.assign(patch, { [key]: dto[key] });
+    }
+    return this.simulation.setChannel(id, index, patch);
+  }
+
+  resetChannelEnergy(id: string, index: number): DeviceView {
+    this.requireChannel(id, index);
+    return this.simulation.resetChannelEnergy(id, index);
+  }
+
+  private requireChannel(id: string, index: number): void {
+    if (!this.get(id).channels?.some((c) => c.index === index)) {
+      throw new NotFoundException(`Nincs ${index}. mérőcsatorna az eszközön.`);
+    }
+  }
+
   resetEnergy(id: string, index: number): DeviceView {
     this.meterSwitch(id, index);
     return this.simulation.resetEnergy(id, index);
@@ -323,6 +384,27 @@ export class DevicesService {
   private publish(view: DeviceView): DeviceView {
     this.bus.emit({ type: 'device.updated', data: view });
     return view;
+  }
+}
+
+/**
+ * A mérőprofil csak a 3EM-63-nál értelmes; a 3EM-63-nak viszont nincs Add-on
+ * csatlakozója.
+ */
+function assertMeterOptions(
+  type: Device['type'],
+  options: { emProfile?: unknown; addon?: AddonDto },
+): void {
+  if (isEnergyMeterType(type)) {
+    if (options.addon?.enabled) {
+      throw new BadRequestException(
+        'A Shelly 3EM-63-hoz nem csatlakoztatható Add-on.',
+      );
+    }
+  } else if (options.emProfile !== undefined) {
+    throw new BadRequestException(
+      'Mérőprofil csak Shelly 3EM-63-nál adható meg.',
+    );
   }
 }
 

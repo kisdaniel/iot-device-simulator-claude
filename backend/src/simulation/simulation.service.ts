@@ -14,6 +14,7 @@ import { MqttGateway } from '../mqtt/mqtt-gateway.service.js';
 import { DeviceStore } from '../storage/device.store.js';
 import type {
   ChangeSource,
+  ChannelPatch,
   MeterPatch,
   SensorPatch,
 } from './device-profile.js';
@@ -64,6 +65,7 @@ export class SimulationService
       for (const state of device.switches) {
         if (state.meter) state.meter.energyUpdatedAt = now;
       }
+      for (const state of device.channels ?? []) state.energyUpdatedAt = now;
       this.load(device);
     }
     // Egyetlen közös óra hívja az összes eszközt, nincs eszközönkénti időzítő.
@@ -136,6 +138,8 @@ export class SimulationService
         JSON.stringify(device.sensors) ||
       // A relék számának vagy a mérő meglétének változása is újraindítást igényel.
       switchLayout(current.device) !== switchLayout(device) ||
+      // A 3EM-63 profilváltása (triphase ↔ monophase) más komponenseket ad.
+      current.device.shelly?.emProfile !== device.shelly?.emProfile ||
       JSON.stringify(profile.subscriptions(current.device)) !==
         JSON.stringify(profile.subscriptions(device));
 
@@ -220,6 +224,18 @@ export class SimulationService
   setMeter(id: string, index: number, patch: MeterPatch): DeviceView {
     const device = this.require(id);
     device.setMeter(index, patch);
+    return this.view(device);
+  }
+
+  setChannel(id: string, index: number, patch: ChannelPatch): DeviceView {
+    const device = this.require(id);
+    device.setChannel(index, patch);
+    return this.view(device);
+  }
+
+  resetChannelEnergy(id: string, index?: number): DeviceView {
+    const device = this.require(id);
+    device.resetChannelEnergy(index);
     return this.view(device);
   }
 

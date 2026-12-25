@@ -11,6 +11,7 @@ function createRegistry(): ProfileRegistry {
   const registry = new ProfileRegistry();
   registry.register(new ShellyProfile('shelly-1pm'));
   registry.register(new ShellyProfile('shelly-2pm'));
+  registry.register(new ShellyProfile('shelly-3em-63'));
   registry.register(new TasmotaProfile());
   return registry;
 }

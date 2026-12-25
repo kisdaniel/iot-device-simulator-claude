@@ -27,6 +27,10 @@ export class DeviceEntity {
   @Column({ type: 'text' })
   config: string;
 
+  /** Típusfüggő futási állapot JSON-ként (pl. `{ channels }`); NULL, ha nincs */
+  @Column({ type: 'text', nullable: true })
+  state: string | null;
+
   /** A Shelly deviceId, ill. a Tasmota topic: eszközök között egyedi */
   @Column({ name: 'identity', type: 'text', unique: true })
   identity: string;
