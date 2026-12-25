@@ -3,21 +3,60 @@
  * A mezők jelentését a docs/technikai-specifikacio.md „Adatmodell” szakasza írja le.
  */
 
-export type DeviceType = 'shelly-1pm' | 'shelly-2pm' | 'tasmota';
+export type DeviceType =
+  | 'shelly-1pm'
+  | 'shelly-2pm'
+  | 'shelly-3em-63'
+  | 'tasmota';
 export type ShellyDeviceType = Exclude<DeviceType, 'tasmota'>;
 export type ShellyGeneration = 2 | 3 | 4;
 
 export const SHELLY_DEVICE_TYPES: readonly ShellyDeviceType[] = [
   'shelly-1pm',
   'shelly-2pm',
+  'shelly-3em-63',
 ];
 export const SHELLY_GENERATIONS: readonly ShellyGeneration[] = [2, 3, 4];
 
-/** A Shelly típusok kapcsolóinak száma. */
+/** A típusonként választható generációk: a 3EM-63 csak Gen3-ként létezik. */
+export const SHELLY_TYPE_GENERATIONS: Record<
+  ShellyDeviceType,
+  readonly ShellyGeneration[]
+> = {
+  'shelly-1pm': SHELLY_GENERATIONS,
+  'shelly-2pm': SHELLY_GENERATIONS,
+  'shelly-3em-63': [3],
+};
+
+/** A Shelly típusok kapcsolóinak száma (a 3EM-63 csak mér, nincs reléje). */
 export const SHELLY_SWITCH_COUNT: Record<ShellyDeviceType, number> = {
   'shelly-1pm': 1,
   'shelly-2pm': 2,
+  'shelly-3em-63': 0,
 };
+
+/** Energiamérő-csatornák száma típusonként (a 3EM-63: A, B, C fázis). */
+export const SHELLY_CHANNEL_COUNT: Record<ShellyDeviceType, number> = {
+  'shelly-1pm': 0,
+  'shelly-2pm': 0,
+  'shelly-3em-63': 3,
+};
+
+/**
+ * A 3EM-63 mérőprofilja: `triphase` (alapértelmezett) egy háromfázisú `em:0` és
+ * `emdata:0` komponenssel, `monophase` három független egyfázisú csatornával
+ * (`em1:0..2`, `em1data:0..2`).
+ */
+export type ShellyEmProfile = 'triphase' | 'monophase';
+export const SHELLY_EM_PROFILES: readonly ShellyEmProfile[] = [
+  'triphase',
+  'monophase',
+];
+
+/** Csak mérő (nincs kapcsolója), pl. Shelly 3EM-63. */
+export function isEnergyMeterType(type: DeviceType): boolean {
+  return type === 'shelly-3em-63';
+}
 
 export interface ShellyModelInfo {
   /** Az eszközazonosító eleje, a kötőjel és a MAC előtt */
@@ -29,6 +68,13 @@ export interface ShellyModelInfo {
   /** Megjelenített terméknév */
   name: string;
 }
+
+const SHELLY_3EM_63: ShellyModelInfo = {
+  idPrefix: 'shelly3em63g3',
+  model: 'S3EM-003CXCEU63',
+  app: 'S3EM63G3',
+  name: 'Shelly 3EM-63T Gen3',
+};
 
 /**
  * Azonosítók és modellkódok generációnként. Az 1PM Gen3 és a 2PM Gen4 gyártói
@@ -79,6 +125,14 @@ export const SHELLY_MODELS: Record<
       name: 'Shelly 2PM Gen4',
     },
   },
+  // Csak Gen3 létezik; a többi generáció sora ugyanaz, hogy a tábla teljes maradjon
+  // (a választást a SHELLY_TYPE_GENERATIONS korlátozza). A modellkód és az SSID
+  // gyártói forrásból származik, az `app` a névmintából következtetett.
+  'shelly-3em-63': {
+    2: SHELLY_3EM_63,
+    3: SHELLY_3EM_63,
+    4: SHELLY_3EM_63,
+  },
 };
 
 /** Shelly eszközazonosító, pl. shelly1pmg3-a8032abe54dc. */
@@ -100,6 +154,8 @@ export interface ShellyConfig {
   statusNtf: boolean;
   enableControl: boolean;
   addon: { enabled: boolean; sensorCount: number };
+  /** Csak a 3EM-63-nál: a mérőprofil (alapértéke triphase). */
+  emProfile?: ShellyEmProfile;
 }
 
 /** Az Add-on első hőmérőjének komponensazonosítója (temperature:100). */
@@ -220,6 +276,45 @@ export interface MeterState {
   energyUpdatedAt: string;
 }
 
+/**
+ * Egy energiamérő-csatorna (fázis) állapota. A teljesítmény előjeles: pozitív a
+ * vételezés (fogyasztás), negatív a visszatáplálás; a vételezett és a visszatáplált
+ * energia külön számlálón nő.
+ */
+export interface EnergyChannelState {
+  index: number;
+  /** W, előjeles */
+  power: number;
+  voltage: number;
+  /** 0–1, a teljesítmény előjelétől független */
+  powerFactor: number;
+  frequency: number;
+  /** A; null = a teljesítményből számolt */
+  currentOverride: number | null;
+  /** Wh, vételezett energia */
+  energyImportWh: number;
+  /** Wh, visszatáplált energia */
+  energyExportWh: number;
+  energyUpdatedAt: string;
+}
+
+/** Egy csatorna teljesítményének korlátja (W, abszolút érték): 63 A × 300 V felett. */
+export const CHANNEL_POWER_MAX = 20000;
+
+/** PUT /api/devices/:id/channels/:index törzse; csak a megadott mezők változnak. */
+export type SetChannelRequest = Partial<
+  Pick<
+    EnergyChannelState,
+    | 'power'
+    | 'voltage'
+    | 'powerFactor'
+    | 'frequency'
+    | 'currentOverride'
+    | 'energyImportWh'
+    | 'energyExportWh'
+  >
+>;
+
 export interface SwitchState {
   index: number;
   output: boolean;
@@ -245,6 +340,8 @@ export interface Device {
   tasmota?: TasmotaConfig;
   switches: SwitchState[];
   sensors: TemperatureState[];
+  /** Energiamérő-csatornák (Shelly 3EM-63: A, B, C); más típusnál hiányzik. */
+  channels?: EnergyChannelState[];
 }
 
 export type DeviceRunStatus = 'online' | 'offline';
@@ -295,6 +392,8 @@ export interface CreateDeviceRequest {
     statusNtf?: boolean;
     enableControl?: boolean;
     addon?: { enabled: boolean; sensorCount: number };
+    /** Csak 3EM-63: mérőprofil, alapértéke triphase */
+    emProfile?: ShellyEmProfile;
   };
 }
 
@@ -309,6 +408,8 @@ export interface UpdateDeviceRequest {
     enableControl?: boolean;
     /** Változásakor az eszköz újraindul, mint a valódi a perifériák átállítása után */
     addon?: { enabled: boolean; sensorCount: number };
+    /** Csak 3EM-63; változásakor az eszköz újraindul, mint a valódi a profilváltás után */
+    emProfile?: ShellyEmProfile;
   };
   /** A relék, a mérő vagy a hőmérők számának változásakor az eszköz újraindul. */
   tasmota?: Partial<Omit<TasmotaSettings, 'mac'>>;
@@ -507,6 +608,11 @@ export interface ConfigFileSensor {
   error?: TemperatureError | null;
 }
 
+/** Egy energiamérő-csatorna a fájlban; a hiányzó mezők alapértéket (frissítésnél a meglévőt) kapnak. */
+export type ConfigFileChannel = { index: number } & Partial<
+  Omit<EnergyChannelState, 'index' | 'energyUpdatedAt'>
+>;
+
 export interface ConfigFileDevice {
   name: string;
   type: DeviceType;
@@ -518,6 +624,7 @@ export interface ConfigFileDevice {
   /** Kezdő vagy pillanatnyi állapot; elhagyva frissítésnél a meglévő marad. */
   switches?: ConfigFileSwitch[];
   sensors?: ConfigFileSensor[];
+  channels?: ConfigFileChannel[];
 }
 
 /** Az import és az export közös formátuma. */
