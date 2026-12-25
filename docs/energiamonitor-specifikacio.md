@@ -86,7 +86,7 @@ Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külö
 | Az. | Követelmény |
 | --- | --- |
 | E-01 | A backend induláskor beolvassa a konfigurációs fájlt (YAML). Hibás fájlnál nem indul el, és egyszerre kiírja az összes hibát (melyik mérő, melyik mező). |
-| E-02 | A konfiguráció megadja az MQTT-brokert, a központi mérőt (pontosan egy), az áramforrásokat (0..n) és a fogyasztókat (0..n). Mérőnként: azonosító, név, típus, fázisszám (1 vagy 3), egyfázisúnál a fázis (L1/L2/L3), háromfázisúnál opcionálisan a fázisátrendezés (`phaseMap`), valamint a típus saját adatai (Shelly: topic-előtag, komponens; Fronius: cím, eszközazonosító, lekérdezési időköz). |
+| E-02 | A konfiguráció megadja az MQTT-brokert, a központi mérőt (legfeljebb egy; szigetüzemben elhagyható), az áramforrásokat (0..n) és a fogyasztókat (0..n). Mérőnként: azonosító, név, típus, fázisszám (1 vagy 3), egyfázisúnál a fázis (L1/L2/L3), háromfázisúnál opcionálisan a fázisátrendezés (`phaseMap`), valamint a típus saját adatai (Shelly: topic-előtag, komponens; Fronius: cím, eszközazonosító, lekérdezési időköz). |
 | E-03 | Az MQTT-kapcsolat adatai környezeti változóval felülírhatók (`MQTT_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_PASSWORD_FILE`). |
 | E-04 | A backend egyetlen MQTT-kapcsolaton figyeli a Shelly mérőket, megszakadás után magától újracsatlakozik. |
 | E-05 | A backend REST-en, a konfigurációban eszközönként megadott időközönként lekérdezi a Fronius eszközöket; a sikertelen lekérdezést naplózza (ismétlődő hibát csak egyszer), és tovább próbálkozik. |
@@ -101,6 +101,13 @@ Egy eszköz több mérőként is felvehető (pl. a 2PM két kimenete két külö
 | E-11c | Mobilon (az ábra szélessége 640 px alatt) függőleges elrendezés: felül a hálózat és a főmérő, alattuk a bal szélen függőleges gyűjtősín (3 fázis nézetben három vonal), róla jobbra egymás alatt az inverter (alatta behúzva a napelem és az akku), a fogyasztók és a nem mért rész kompakt sorokban (ikon, név, fázisjel, jobbra az érték, alatta a részletek). Az áramlás, a nézetváltó és az időszakos összesítés ugyanúgy működik; vízszintes görgetés nincs. |
 | E-12 | A fejlécben összesítő látszik: hálózat (vételezés/betáplálás), termelés, ház fogyasztása, nem mért fogyasztás, valamint a backend és az MQTT kapcsolat állapota. A WebSocket megszakadása után a frontend magától újracsatlakozik. |
 | E-13 | Fejlesztéshez egy mock szkript indítható, amely beépített MQTT brokert és ál-Fronius REST szervert futtat változó értékekkel, így az egész valódi eszköz nélkül kipróbálható. |
+
+## Szigetüzem
+
+| Az. | Követelmény |
+| --- | --- |
+| E-22 | Hálózat nélküli (szigetüzemű) rendszernél a `grid` elhagyható; ilyenkor legalább egy áramforrás kell, különben a backend hibával nem indul. A ház fogyasztása a források összege, az „Egyéb (nem mért)” ebből és a mért fogyasztókból számolódik; a pillanatképben a `grid` értéke `null`. |
+| E-23 | Az ábrán (asztali és mobil nézetben is) a hálózat és a főmérő helyén egy „Szigetüzem” jelzés áll, a sínt az inverter táplálja; a „Hálózat” összesítő kártya „Szigetüzem” feliratot mutat. Az energiaösszesítésben nincs hálózati sor, a ház és az egyéb rész a források alapján számolódik. |
 
 ## Energiaösszesítés
 
@@ -196,6 +203,7 @@ consumers:
 - **Hely.** Ebben a tárolóban, az `energy-monitor/` mappában (`shared`, `backend`, `frontend` workspace-ek, saját Docker-kép). A commitok hatóköre: `energy`.
 - **Fronius minta.** A Smart Meter és a `3PInverterData` válasza valódi eszközről ellenőrizve. A `GetPowerFlowRealtimeData` a dokumentáció szerint feldolgozva; egy valódi válasz még jól jönne az ellenőrzéshez.
 - **Akkumulátor.** Ha az inverter jelent akkuadatot (`P_Akku`, `SOC`), külön csomópontként jelenik meg az inverter mellett, töltés/kisütés iránnyal és töltöttséggel.
+- **Szigetüzem.** 2026-12-25: a `grid` opcionális; teljes konfigurációs referencia: energiamonitor-konfiguracio.md.
 - **Jelszóvédelem és Kubernetes.** 2026-12-23: egyetlen jelszó, munkamenet-süti; a kép a buildben készül, nem induláskor a fürtben.
 - **Energiatárolás.** SQLite (`better-sqlite3`, mint a szimulátorban); InfluxDB később, ha kell.
 - **Tasmota és fázisátrendezés.** 2026-12-23: `tasmota` típus és `phaseMap`.

@@ -69,6 +69,8 @@ A felület: <http://localhost:3100>. Önállóan: `docker build -f energy-monito
 
 ## Konfiguráció
 
+A **teljes konfigurációs referencia** (minden kulcs, alapérték, tartomány, mérőtípus, ikon, környezeti változó és példák, a szigetüzemet is beleértve): [docs/energiamonitor-konfiguracio.md](../docs/energiamonitor-konfiguracio.md). Az alábbi táblázatok áttekintésnek szólnak.
+
 A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energy.example.yaml](config/energy.example.yaml). Hibás fájlnál a backend nem indul el, és mérőnként, mezőnként kiírja az összes hibát.
 
 | Kulcs | Alap | Jelentés |
@@ -84,7 +86,7 @@ A mérőket egy YAML fájl írja le; a teljes, kommentezett minta: [config/energ
 | `energy.sampleIntervalMs` | `1000` | Mintavétel az integráláshoz (ms) |
 | `energy.flushIntervalMs` | `60000` | Adatbázisba írás (ms); leálláskor is ír |
 | `energy.timeZone` | `TZ` / rendszer | A nap, hét (hétfőtől), hónap, év határainak időzónája |
-| `grid` | kötelező | A központi mérő (pontosan egy) |
+| `grid` | – | A központi mérő (legfeljebb egy); szigetüzemben elhagyható, ilyenkor legalább egy áramforrás kell |
 | `sources` | `[]` | Áramforrások (egyelőre csak Fronius GEN24) |
 | `consumers` | `[]` | Mért fogyasztók |
 
@@ -123,7 +125,7 @@ Minden érték watt, fázisonként.
 - **Hálózat:** + = vételezés, − = betáplálás.
 - **Inverter:** + = termelés (AC). **Akku:** + = kisütés, − = töltés.
 - **Fogyasztó:** + = fogyasztás.
-- **Ház** = hálózat + inverter; **egyéb (nem mért)** = max(0, ház − mért fogyasztók).
+- **Ház** = hálózat (ha van) + inverter; **egyéb (nem mért)** = max(0, ház − mért fogyasztók). Szigetüzemben (nincs `grid`) a ház fogyasztása az inverter kimenete.
 
 ## Energiaösszesítés
 
