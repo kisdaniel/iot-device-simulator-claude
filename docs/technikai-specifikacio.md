@@ -71,7 +71,7 @@ iot-szimulator/
 Egy eszköz konfigurációból (mit szimulálunk) és állapotból (mit mutat éppen) áll; mindkettő a `shared` csomagban definiált típus, és az SQLite adatbázisban tárolódik.
 
 ```ts
-type DeviceType = 'shelly-1pm' | 'shelly-2pm' | 'shelly-3em-63' | 'tasmota';
+type DeviceType = 'shelly-1pm' | 'shelly-2pm' | 'shelly-3em-63' | 'tasmota' | 'fronius-gen24';
 type ShellyGeneration = 2 | 3 | 4;
 
 interface Device {
@@ -81,9 +81,29 @@ interface Device {
   enabled: boolean;           // false = lekapcsolva (F-14)
   shelly?: ShellyConfig;
   tasmota?: TasmotaConfig;
+  fronius?: FroniusConfig;
   switches: SwitchState[];    // 1PM: 1, 2PM: 2, Tasmota: relayCount
   sensors: TemperatureState[]; // Shelly Add-on, ill. Tasmota DS18B20
-  channels?: EnergyChannelState[]; // energiamérő-csatornák: Shelly 3EM-63 A, B, C
+  channels?: EnergyChannelState[]; // energiamérő-csatornák: 3EM-63 A, B, C; Fronius Smart Meter fázisai
+  inverter?: InverterState;   // csak Fronius
+}
+
+interface FroniusConfig {
+  deviceId: string;           // útvonal-előtag: /api/fronius/<deviceId>; egyedi
+  phases: 1 | 3;              // Primo: 1, Symo: 3
+  inverterDeviceId: number;   // Solar API DeviceId, alap: 1
+  hasMeter: boolean;          // Smart Meter a betáplálási ponton
+  meterDeviceId: number;      // alap: 0; nem egyezhet az inverterével
+  hasBattery: boolean;        // GEN24 Plus akkumulátorral
+}
+
+interface InverterState {
+  pvPower: number;            // W, 0..30 000
+  batteryPower: number;       // W, + kisütés, − töltés; ±15 000
+  soc: number;                // %, 0..100
+  voltages: [number, number, number]; // V, L1..L3 (egyfázisúnál csak az első)
+  energyTotalWh: number;      // leadott AC energia (E_Total)
+  energyUpdatedAt: string;
 }
 
 interface ShellyConfig {
@@ -155,7 +175,7 @@ interface TemperatureState {
 | Tábla | Oszlopok |
 | --- | --- |
 | `settings` | `key`, `value` (JSON): brokerbeállítás |
-| `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `state` (JSON, típusfüggő futási állapot, pl. `{ channels }`; NULL, ha nincs), `created_at`, `updated_at` |
+| `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `state` (JSON, típusfüggő futási állapot: `{ channels }`, Froniusnál `{ channels, inverter }`; NULL, ha nincs), `created_at`, `updated_at` |
 | `switches` | `device_id`, `idx`, `output`, `source`, valamint a `MeterState` mezői (mérő nélkül NULL) |
 | `temperature_sensors` | `device_id`, `idx`, `address`, `tc`, `error` |
 | `switch_groups` | `id`, `name`, `mqtt_name` (egyedi, `COLLATE NOCASE` indexszel), `created_at`, `updated_at` |
@@ -163,7 +183,7 @@ interface TemperatureState {
 
 A `switches` és a `temperature_sensors` sorai az eszközzel együtt törlődnek (`ON DELETE CASCADE`).
 
-**Egyediség.** A Shelly `deviceId` és a tényleges topic-előtag, illetve a Tasmota `topic` egyedi az eszközök között; ütközéskor az API 409-et ad.
+**Egyediség.** A Shelly `deviceId` és a tényleges topic-előtag, a Tasmota `topic`, illetve a Fronius `deviceId` egyedi az eszközök között; ütközéskor az API 409-et ad.
 
 ## Shelly MQTT-viselkedés
 
@@ -409,6 +429,25 @@ Ha az eszközön a `discovery` be van kapcsolva, indításkor két megőrzött �
 
 A mezőlista a Tasmota-verzióval bővül; a megvalósításkor az aktuális Home Assistant Tasmota integrációval kell kipróbálni, hogy a fenti mezők elégségesek-e.
 
+## Fronius Solar API (HTTP)
+
+A Fronius GEN24 nem MQTT-n beszél: a `FroniusController` szolgálja ki a Solar API v1-et a szimulátor HTTP-portján, eszközönként külön előtaggal (`/api/fronius/<deviceId>`). A profil (`FroniusProfile`, `transport: 'http'`) csak az életciklust adja: az eszköz bekapcsolva a brokerkapcsolattól függetlenül elérhető, lekapcsolva minden kérésre 503 a válasz. Minden kiszolgált kérés (útvonal a lekérdezéssel) és válasz az eszköz üzenetnaplójába kerül.
+
+| Végpont | Válasz (`Body.Data`) |
+| --- | --- |
+| `GET …/solar_api/v1/GetPowerFlowRealtimeData.fcgi` | `Inverters.<id>`: `Battery_Mode` (`normal`/`disabled`), `DT: 1`, `P` (AC, W), akkuval `SOC`. `Site`: `Mode` (`bidirectional` akkuval, `meter` mérővel, különben `produce-only`), `P_PV` (0-nál `null`), `P_Akku` (+ kisütés, − töltés; akku nélkül `null`), `P_Grid` (+ vételezés; mérő nélkül `null`), `P_Load` (negatív = fogyasztás), `E_Total`, `E_Day`/`E_Year` `null`, `Meter_Location`, `rel_Autonomy`, `rel_SelfConsumption`, `BackupMode`, `BatteryStandby`. `Version: "12"` |
+| `GET …/GetMeterRealtimeData.cgi?Scope=System` | `{ "<meterDeviceId>": {…} }`; mérő nélkül `{}` |
+| `GET …/GetMeterRealtimeData.cgi?Scope=Device&DeviceId=N` | a mérő bejegyzése közvetlenül; más azonosítóra `Code: 255` |
+| `GET …/GetInverterRealtimeData.cgi?Scope=Device&DeviceId=N&DataCollection=3PInverterData` | `IAC_L1..3` (A) és `UAC_L1..3` (V) `{ Unit, Value }` alakban; I = \|P_AC\| / 3 / U. Egyfázisú inverteren, hiányzó `DataCollection`-re vagy más azonosítóra `Code: 255` |
+| `GET …/GetInverterRealtimeData.cgi?…&DataCollection=CommonInverterData` | `PAC`, `UAC`, `IAC`, `FAC`, `TOTAL_ENERGY`, `DAY_ENERGY`/`YEAR_ENERGY` (`null`) |
+| `GET …/solar_api/GetAPIVersion.cgi` | `{ APIVersion: 1, BaseURL: "/solar_api/v1/", CompatibilityRange }` |
+
+**Smart Meter bejegyzés.** Fázisonként `PowerReal_P_Phase_n` (előjeles), `PowerApparent_S_Phase_n`, `PowerReactive_Q_Phase_n` (= −√(S² − P²)), `PowerFactor_Phase_n` és `Current_AC_Phase_n` (visszatáplálásnál negatív), `Voltage_AC_Phase_n`; összegek (`*_Sum`, a `PowerFactor_Sum` = P/S), háromfázisúnál `Voltage_AC_PhaseToPhase_12/23/31` (szimmetrikus 120°-kal), `Frequency_Phase_Average`, `EnergyReal_WAC_Sum_Consumed` = `EnergyReal_WAC_Plus_Absolute` (vételezett), `EnergyReal_WAC_Sum_Produced` = `EnergyReal_WAC_Minus_Absolute` (visszatáplált), `EnergyReactive_VArAC_Sum_*` (nem szimulált, 0), `Details` (`Fronius`, `Smart Meter TS 65A-3`, ill. egyfázisúnál `TS 100A-1`, az azonosítóból képzett állandó sorozatszám), `Enable`, `Visible`, `Meter_Location_Current: 0`, `TimeStamp`.
+
+**Head.** `RequestArguments` a kérés paramétereivel (pl. `{ "Scope": "System" }`), `Status: { Code, Reason, UserMessage }`, `Timestamp` másodpercre, `+00:00` eltolással. A paraméternevek és a `Scope` értéke kis- és nagybetűtől független (`scope=system` is jó).
+
+A mezőkészletet a felhasználó által rögzített valós válaszok (Symo GEN24, Smart Meter TS 65A-3) és az energiamonitor tesztmintái (`energy-monitor/backend/test/fixtures/fronius-*.json`) rögzítik; a `solar-api.spec.ts` ezekhez méri a kimenetet.
+
 ## Mérési modell
 
 A felhasználó a terhelést adja meg, a jelentett értékeket a szimulátor ebből és a kapcsoló állapotából számolja; a két protokoll ugyanazt a számolást használja, csak a mértékegység és a kerekítés tér el.
@@ -457,6 +496,8 @@ Minden végpont az `/api` előtag alatt van, JSON-t fogad és ad vissza; a módo
 | PUT | `/api/devices/:id/sensors/:index` | `{ tC: number or null, error? }` | Hőmérő értéke |
 | PUT | `/api/devices/:id/channels/:index` | `{ power?, voltage?, powerFactor?, frequency?, currentOverride?, energyImportWh?, energyExportWh? }` | Energiamérő-csatorna (3EM-63 fázis) értékei; csak a megadott mezők változnak |
 | POST | `/api/devices/:id/channels/:index/reset` | – | A csatorna mindkét energiaszámlálójának nullázása |
+| PUT | `/api/devices/:id/inverter` | `{ pvPower?, batteryPower?, soc?, voltages?, energyTotalWh? }` | Fronius inverter értékei; csak a megadott mezők változnak |
+| GET | `/api/fronius/:deviceId/solar_api/v1/:végpont` | – | A szimulált Fronius Solar API-ja (lásd „Fronius Solar API”); Swaggerben nem szerepel |
 | GET | `/api/devices/:id/messages` | – | Az utolsó 200 MQTT-üzenet |
 | GET | `/api/events` | – | SSE eseményfolyam |
 | GET | `/api/homeassistant/config` | – | Home Assistant MQTT-konfiguráció és a hozzá tartozó compose: `{ yaml, compose, deviceCount, entityCount, warnings }`; szűrés: `?ids=a,b`, `?includeDiscovered=true` |
@@ -485,7 +526,7 @@ A tagságnak csak az eszközre van idegen kulcsa, a `switches` táblára nincs, 
 
 A `GET /api/broker` válaszában a `managedByEnv` mező jelzi, ha a beállítás környezeti változóból jön; ilyenkor a `PUT /api/broker` 409-et ad.
 
-**Validáció.** Csatorna `power` −20 000…20 000 W; a 3EM-63 csak Gen3-ként vehető fel, Add-onnal 400; `emProfile` csak 3EM-63-nál adható meg. `loadPower` 0–10 000 W, `voltage` 0–300 V, `powerFactor` 0–1, `frequency` 45–65 Hz, `tC` −55…125, `relayCount` 1–8, `sensorCount` 0–5 (Shelly Add-on), ill. 0–8 (Tasmota), `telePeriod` 10–3600. A topicokban tilos a `#`, `+` és a szóköz. Hibás törzsre 400 megy vissza mezőszintű hibalistával, ismeretlen eszközre 404.
+**Validáció.** Fronius `deviceId` `^[a-z0-9][a-z0-9-]{0,62}$`, `pvPower` 0–30 000 W, `batteryPower` ±15 000 W, `soc` 0–100. Csatorna `power` −20 000…20 000 W; a 3EM-63 csak Gen3-ként vehető fel, Add-onnal 400; `emProfile` csak 3EM-63-nál adható meg. `loadPower` 0–10 000 W, `voltage` 0–300 V, `powerFactor` 0–1, `frequency` 45–65 Hz, `tC` −55…125, `relayCount` 1–8, `sensorCount` 0–5 (Shelly Add-on), ill. 0–8 (Tasmota), `telePeriod` 10–3600. A topicokban tilos a `#`, `+` és a szóköz. Hibás törzsre 400 megy vissza mezőszintű hibalistával, ismeretlen eszközre 404.
 
 **SSE események.** A frontend induláskor egyszer lekéri a listát, utána az eseményekből frissít.
 
@@ -515,6 +556,7 @@ A protokollismeret a profilokban van, minden más réteg protokollfüggetlen: ú
 | `EventsModule` | Belső eseménybusz (RxJS `Subject`) és az SSE végpont |
 | `HomeAssistantModule` | Home Assistant MQTT-konfiguráció generálása a futó eszközök állapotából (lásd lent) |
 | `ConfigIoModule` | JSON konfiguráció exportja és importja, az indításkori betöltés (`CONFIG_FILE`) |
+| `FroniusModule` | A Fronius Solar API kiszolgálása a futó Fronius eszközökből (`solar-api.ts`: tiszta válaszépítők) |
 | `SwitchGroupsModule` | Kapcsolócsoportok REST kontrollere és szabályai: MQTT-név képzése és egyedisége, tagok ellenőrzése, megszűnt tagok eltakarítása |
 
 A profil az egyetlen hely, ahol topic és üzenetformátum szerepel:
@@ -558,6 +600,7 @@ interface ProfileContext {
 | `DeviceListComponent`, `DeviceCardComponent` | Kártyás rács (`row-cols-1 row-cols-md-2 row-cols-xl-3`), kapcsolók `form-switch` elemmel |
 | `DeviceDetailComponent` | Kapcsoló-, mérő- és hőmérőblokkok, topiclista, üzenetnapló |
 | `DeviceFormComponent` | Reactive Forms, típusfüggő mezők, topic-előnézet |
+| `InverterEditor` | Fronius inverter: napelem, akku (+ kisütés, − töltés), töltöttség, fázisfeszültségek, E_Total; számolt AC-, hálózati és fogyasztási teljesítmény |
 | `ChannelEditor` | Energiamérő (3EM-63) csatornái táblázatban: előjeles teljesítmény előjelváltó gombbal, feszültség, cos φ, számolt áram, a két számláló böngészőben léptetve, összesítő sor, számlálók beállítása és nullázása |
 | `SwitchControl`, `MeterControl`, `TemperatureControl` | Újrahasználható vezérlők a listán és a részletezőn |
 | `BrokerSettingsComponent` | Brokerűrlap és kapcsolatteszt |
@@ -727,6 +770,7 @@ A generátor (`buildHomeAssistantConfig`) `configuration.yaml`-ba másolható `m
 
 | Eszköz | Kapcsoló (`switch`) | Szenzorok (`sensor`) | Elérhetőség |
 | --- | --- | --- | --- |
+| Fronius | – | Kimarad, figyelmeztetéssel: a Solar API HTTP-n érhető el, a Home Assistant Fronius integrációja pedig útvonal-előtagot nem fogad | – |
 | Shelly 3EM-63 | – | Fázisonként (monophase: csatornánként) `act_power` (W), `voltage` (V), `current` (A), vételezett és visszatáplált energia (Wh, `total_increasing`); triphase profilban az összteljesítmény és a két összesített számláló is. Forrás: `status/em:0`, `status/emdata:0`, ill. `status/em1:N`, `status/em1data:N` | `<prefix>/online` |
 | Shelly | Parancs: `<prefix>/command/switch:N` (`on`/`off`), ha az `enableControl` be van kapcsolva, különben `<deviceId>/rpc` `Switch.Set` JSON-nal. Állapot: `<prefix>/status/switch:N` → `output`; ha csak `rpcNtf` él, az `events/rpc` `NotifyStatus` üzenetéből, védett sablonnal. Ha egyik értesítés sincs: `optimistic`, figyelmeztetéssel. | `apower` (W), `voltage` (V), `current` (A), `aenergy.total` (Wh, `total_increasing`); Add-on: `temperature:<id>` → `tC` (°C) | `<prefix>/online`: `true`/`false` |
 | Tasmota | `cmnd/<t>/POWERn` és `stat/<t>/POWERn`, `ON`/`OFF` | `tele/<t>/SENSOR`: `ENERGY.Power`, `Voltage`, `Current`, `Total` és `Today` (kWh); `DS18B20-n.Temperature` (°C) | `tele/<t>/LWT`: `Online`/`Offline` |
@@ -849,7 +893,7 @@ A protokolltesztekhez szükséges referenciaforgalmat egy valódi Plus 1PM, egy 
 4. **Mérési modell.** Fogyasztásmérés Shelly eszközön, percenkénti `aenergy`, mérővezérlő a felületen.
 5. **Add-on.** `temperature:<id>` komponensek, `Temperature.GetStatus`, hőmérővezérlő.
 6. **Tasmota.** `POWER`, `STATE`, `SENSOR`, `STATUS`, `TelePeriod`, több relé, DS18B20 hőmérők, discovery.
-7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok, Shelly 3EM-63T Gen3 energiamérő.
+7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok, Shelly 3EM-63T Gen3 energiamérő, Fronius GEN24 inverter Smart Meterrel (Solar API, HTTP).
 8. **Lezárás.** Protokolltesztek valós forgalom alapján, végponti próba, README.
 
 ## Verziókezelés és commit-szabályok
