@@ -8,7 +8,7 @@ Shelly (1PM, 2PM, Add-on; Gen2, Gen3, Gen4) és Tasmota eszközök szimulációj
 
 - [Specifikáció](docs/specifikacio.md): mit tud a szimulátor, követelmények
 - [Technikai specifikáció](docs/technikai-specifikacio.md): architektúra, adatmodell, MQTT-viselkedés, REST API, konfiguráció
-- [Energiamonitor](energy-monitor/README.md) és [specifikációja](docs/energiamonitor-specifikacio.md): külön alkalmazás, amely Shelly és Fronius mérők alapján élőben mutatja a ház energiafolyamát
+- [Energiamonitor](energy-monitor/README.md), [specifikációja](docs/energiamonitor-specifikacio.md) és [konfigurációs referenciája](docs/energiamonitor-konfiguracio.md): külön alkalmazás, amely Shelly és Fronius mérők alapján élőben mutatja a ház energiafolyamát
 
 ## Indítás Dockerrel
 
