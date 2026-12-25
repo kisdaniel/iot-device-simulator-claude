@@ -150,7 +150,8 @@ export interface EnergyConfig {
   shellyPollIntervalMs: number;
   /** Tasmota "Status 10" lekérdezés ilyen időközönként (ms); 0 = csak a TelePeriod üzenetek. */
   tasmotaPollIntervalMs: number;
-  grid: MeterConfig;
+  /** A központi (hálózati) mérő; szigetüzemben (nincs hálózat) null. */
+  grid: MeterConfig | null;
   sources: MeterConfig[];
   consumers: MeterConfig[];
 }
@@ -536,8 +537,9 @@ export function parseEnergyConfig(
     );
 
   let grid: MeterConfig | null = null;
-  if (root.grid === undefined) problems.push('grid: a központi mérő kötelező');
-  else grid = parseMeter(r, root.grid, 'grid', 'grid');
+  // Szigetüzemben nincs hálózati mérő: a grid elhagyható (vagy null).
+  if (root.grid !== undefined && root.grid !== null)
+    grid = parseMeter(r, root.grid, 'grid', 'grid');
 
   const energyRaw = r.obj(root.energy ?? {}, 'energy') ?? {};
   const defaultZone =
@@ -609,10 +611,15 @@ export function parseEnergyConfig(
       0,
       3_600_000,
     ),
-    grid: grid as MeterConfig,
+    grid,
     sources: parseMeterList(r, root.sources, 'sources', 'source'),
     consumers: parseMeterList(r, root.consumers, 'consumers', 'consumer'),
   };
+
+  if (!config.grid && config.sources.length === 0)
+    problems.push(
+      'grid: a központi mérő hiányzik, és áramforrás sincs; hálózatra kötött rendszerhez grid, szigetüzemhez legalább egy sources elem kell',
+    );
 
   const seen = new Set<string>();
   for (const meter of allMeters(config)) {
@@ -629,7 +636,9 @@ export function parseEnergyConfig(
 }
 
 export function allMeters(config: EnergyConfig): MeterConfig[] {
-  return [config.grid, ...config.sources, ...config.consumers].filter(Boolean);
+  return [config.grid, ...config.sources, ...config.consumers].filter(
+    (m): m is MeterConfig => m !== null && m !== undefined,
+  );
 }
 
 /** Beolvassa a YAML (vagy JSON) konfigurációs fájlt. */

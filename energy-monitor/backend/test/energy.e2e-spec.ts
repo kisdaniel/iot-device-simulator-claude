@@ -123,9 +123,9 @@ consumers:
   it('a Fronius mérőt és invertert REST-en olvassa', async () => {
     const snap = await waitFor(async () => {
       const s = await snapshot();
-      return s.grid.online && s.sources[0].online ? s : undefined;
+      return s.grid!.online && s.sources[0].online ? s : undefined;
     });
-    expect(snap.grid.power).toEqual([792.7, 387.3, -54.7]);
+    expect(snap.grid!.power).toEqual([792.7, 387.3, -54.7]);
     expect(snap.sources[0].total).toBeCloseTo(1850, 0);
     expect(snap.sources[0].inverter).toEqual({
       pv: 2150,

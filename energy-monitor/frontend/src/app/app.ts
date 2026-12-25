@@ -114,12 +114,14 @@ export class App {
     const energy = this.energy();
     if (!this.isLive() && !energy) return null;
     const s = energy ? energySnapshot(live, energy) : live;
-    const grid = energy?.nodes[live.grid.id];
+    const grid = live.grid ? energy?.nodes[live.grid.id] : undefined;
     // Ugyanaz, mint a főmérőnél: energiamérleg nézetben a mérleg, 3 fázisnál a fázisok szerint.
     const threePhase = this.mode() === 3;
     const sum = (v: number[]) => v[0] + v[1] + v[2];
     return {
-      grid: s.grid.total,
+      /** Szigetüzem: nincs hálózati mérő. */
+      island: s.grid === null,
+      grid: s.grid?.total ?? 0,
       /** Összesítő nézetben a vételezés és a betáplálás (a nézet szerint). */
       gridImport: grid ? (threePhase ? sum(grid.pos) : grid.posSum) : null,
       gridExport: grid ? (threePhase ? sum(grid.neg) : grid.negSum) : null,
@@ -130,7 +132,9 @@ export class App {
       measured: s.consumers.reduce((sum, c) => sum + c.total, 0),
       offline: energy
         ? []
-        : [s.grid, ...s.sources, ...s.consumers].filter((n) => !n.online).map((n) => n.name),
+        : [s.grid, ...s.sources, ...s.consumers]
+            .filter((n): n is NonNullable<typeof n> => n !== null && !n.online)
+            .map((n) => n.name),
     };
   });
 

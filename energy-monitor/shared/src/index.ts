@@ -66,7 +66,8 @@ export interface EnergySnapshot {
   /** A pillanatkép ideje (ISO). */
   ts: string;
   mqttConnected: boolean;
-  grid: EnergyNode;
+  /** A központi (hálózati) mérő; szigetüzemben null. */
+  grid: EnergyNode | null;
   sources: EnergyNode[];
   consumers: EnergyNode[];
   /** A ház fogyasztásának a mért fogyasztókkal nem lefedett része (számolt). */

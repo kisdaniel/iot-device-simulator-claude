@@ -11,6 +11,7 @@ import type {
   FroniusConfig,
   FroniusGen24Config,
 } from '../../config/energy-config.js';
+import { allMeters } from '../../config/energy-config.js';
 import { EnergyState } from '../../energy/energy-state.service.js';
 import type { MeterReading } from '../meter-reading.js';
 import {
@@ -40,7 +41,7 @@ export class FroniusService
     @Inject(ENERGY_CONFIG) config: EnergyConfig,
     private readonly state: EnergyState,
   ) {
-    this.meters = [config.grid, ...config.sources, ...config.consumers].filter(
+    this.meters = allMeters(config).filter(
       (m): m is FroniusConfig =>
         m.type === 'fronius-meter' || m.type === 'fronius-gen24',
     );

@@ -6,6 +6,7 @@ import {
   type PhaseValues,
 } from '@energy-monitor/shared';
 import { resolveIcon } from './icons';
+import { buildMobileLayout } from './mobile-layout';
 import {
   buildLayout,
   busSegmentFlows,
@@ -176,7 +177,7 @@ describe('főmérő: vételezés és betáplálás külön', () => {
     ]);
     const onlyImport = {
       ...snapshot,
-      grid: { ...snapshot.grid, power: [10, 20, 30] as PhaseValues },
+      grid: { ...snapshot.grid!, power: [10, 20, 30] as PhaseValues },
     };
     expect(
       buildLayout(onlyImport, 3)
@@ -218,8 +219,8 @@ describe('összesítő nézet (energia)', () => {
 
   it('a pillanatképpel azonos szerkezetű nézetet ad nettó energiával', () => {
     const view = energySnapshot(snapshot, summary);
-    expect(view.grid.power).toEqual([3000, 0, -2000]);
-    expect(view.grid.total).toBe(1000);
+    expect(view.grid!.power).toEqual([3000, 0, -2000]);
+    expect(view.grid!.total).toBe(1000);
     expect(view.sources[0].inverter).toEqual({ pv: 13000, battery: -400, soc: null });
     expect(view.house.total).toBe(13000);
   });
@@ -267,5 +268,23 @@ describe('ikonok', () => {
       const icon = resolveIcon(name);
       expect(icon.kind === 'svg' ? icon.paths.length : icon.char.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('szigetüzem (nincs hálózati mérő)', () => {
+  const island: EnergySnapshot = { ...snapshot, grid: null };
+
+  it('a hálózat és a főmérő helyén jelzőmező, a sín a forrásokról táplálkozik', () => {
+    const layout = buildLayout(island, 1);
+    expect(layout.boxes.map((b) => b.kind)).not.toContain('meter');
+    expect(layout.boxes[0]).toMatchObject({ kind: 'island', title: 'Szigetüzem' });
+    expect(layout.wires.some((w) => w.id.startsWith('grid-'))).toBe(false);
+    expect(layout.wires.find((w) => w.id === 'bus-0-0-0')).toBeDefined();
+  });
+
+  it('mobilon is a jelzőmezővel kezdődik', () => {
+    const layout = buildMobileLayout(island, 3, null, 390);
+    expect(layout.boxes[0].kind).toBe('island');
+    expect(layout.boxes[1].kind).toBe('inverter');
   });
 });

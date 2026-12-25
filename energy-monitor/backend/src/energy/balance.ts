@@ -54,7 +54,7 @@ function toNode(
 
 /**
  * Pillanatkép az energiamérlegből, fázisonként:
- *   ház = hálózat + források,  nem mért = max(0, ház − mért fogyasztók).
+ *   ház = hálózat (ha van) + források,  nem mért = max(0, ház − mért fogyasztók).
  */
 export function buildSnapshot(
   config: EnergyConfig,
@@ -71,12 +71,13 @@ export function buildSnapshot(
       meter.staleAfterMs ?? config.staleAfterMs,
     );
 
-  const grid = node(config.grid, 'grid');
+  // Szigetüzemben nincs hálózati mérő: a ház fogyasztása a források összege.
+  const grid = config.grid ? node(config.grid, 'grid') : null;
   const sources = config.sources.map((m) => node(m, 'source'));
   const consumers = config.consumers.map((m) => node(m, 'consumer'));
 
   const house = zeroPhases();
-  addInto(house, grid.power);
+  if (grid) addInto(house, grid.power);
   for (const source of sources) addInto(house, source.power);
 
   const rest = [...house] as PhaseValues;
@@ -85,7 +86,7 @@ export function buildSnapshot(
   // A mérési pontatlanságból adódó negatív eltérést nem mutatjuk.
   const restPower = roundPhases(rest.map((v) => Math.max(0, v)) as PhaseValues);
   const housePower = roundPhases(house);
-  const anyMeasured = grid.online || sources.some((s) => s.online);
+  const anyMeasured = (grid?.online ?? false) || sources.some((s) => s.online);
 
   return {
     ts: new Date(now).toISOString(),
