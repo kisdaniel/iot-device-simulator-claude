@@ -1,0 +1,157 @@
+<p class="small text-secondary mb-3">
+  Előjeles teljesítmény: <strong>+</strong> vételezés, <strong>−</strong> visszatáplálás.
+  Komponensek:
+  <code>{{ components() }}</code>
+</p>
+
+<div class="table-responsive">
+  <table class="table table-sm align-middle mb-2">
+    <thead>
+      <tr class="small text-secondary">
+        <th scope="col"></th>
+        <th scope="col" style="min-width: 9rem">Teljesítmény</th>
+        <th scope="col" style="min-width: 7rem">Feszültség</th>
+        <th scope="col" style="min-width: 6rem">cos φ</th>
+        <th scope="col" class="text-end">Áram</th>
+        <th scope="col" class="text-end">Vételezett</th>
+        <th scope="col" class="text-end">Visszatáplált</th>
+        <th scope="col"></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.state.index) {
+        <tr [attr.data-testid]="'channel-' + row.state.index">
+          <th scope="row" class="text-nowrap">{{ row.label }}</th>
+          <td>
+            <div class="input-group input-group-sm has-validation">
+              <input
+                type="number"
+                class="form-control"
+                step="1"
+                [min]="-powerMax"
+                [max]="powerMax"
+                [attr.aria-label]="row.label + ' teljesítmény'"
+                [id]="fieldId(row.state.index, 'power')"
+                [value]="row.state.power"
+                [class.is-invalid]="invalid()[fieldId(row.state.index, 'power')]"
+                (change)="commit(row.state, 'power', $event)"
+              />
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                title="Előjelváltás (vételezés ↔ visszatáplálás)"
+                [attr.aria-label]="row.label + ' előjelváltás'"
+                [disabled]="busy() || row.state.power === 0"
+                (click)="flip(row.state)"
+              >
+                ±
+              </button>
+              <span class="input-group-text">W</span>
+              <div class="invalid-feedback">{{ invalid()[fieldId(row.state.index, 'power')] }}</div>
+            </div>
+          </td>
+          <td>
+            <div class="input-group input-group-sm has-validation">
+              <input
+                type="number"
+                class="form-control"
+                min="0"
+                max="300"
+                step="0.1"
+                [attr.aria-label]="row.label + ' feszültség'"
+                [id]="fieldId(row.state.index, 'voltage')"
+                [value]="row.state.voltage"
+                [class.is-invalid]="invalid()[fieldId(row.state.index, 'voltage')]"
+                (change)="commit(row.state, 'voltage', $event)"
+              />
+              <span class="input-group-text">V</span>
+              <div class="invalid-feedback">
+                {{ invalid()[fieldId(row.state.index, 'voltage')] }}
+              </div>
+            </div>
+          </td>
+          <td>
+            <input
+              type="number"
+              class="form-control form-control-sm"
+              min="0"
+              max="1"
+              step="0.01"
+              [attr.aria-label]="row.label + ' teljesítménytényező'"
+              [id]="fieldId(row.state.index, 'powerFactor')"
+              [value]="row.state.powerFactor"
+              [class.is-invalid]="invalid()[fieldId(row.state.index, 'powerFactor')]"
+              (change)="commit(row.state, 'powerFactor', $event)"
+            />
+          </td>
+          <td class="text-end text-nowrap">{{ formatNumber(row.values.current, 3) }} A</td>
+          <td class="text-end text-nowrap">{{ formatEnergy(row.values.energyImport) }}</td>
+          <td class="text-end text-nowrap">{{ formatEnergy(row.values.energyExport) }}</td>
+          <td class="text-end">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              title="Számlálók nullázása"
+              [attr.aria-label]="row.label + ' számlálóinak nullázása'"
+              [disabled]="busy()"
+              (click)="reset(row.state)"
+            >
+              <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+            </button>
+          </td>
+        </tr>
+      }
+    </tbody>
+    <tfoot>
+      <tr class="fw-semibold">
+        <th scope="row">Összesen</th>
+        <td data-testid="channel-total">{{ formatNumber(total().power, 1) }} W</td>
+        <td colspan="3"></td>
+        <td class="text-end text-nowrap">{{ formatEnergy(total().energyImport) }}</td>
+        <td class="text-end text-nowrap">{{ formatEnergy(total().energyExport) }}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+<details class="small">
+  <summary class="text-secondary">Számlálók beállítása</summary>
+  <div class="row g-2 mt-1">
+    @for (row of rows(); track row.state.index) {
+      <div class="col-md-4">
+        <div class="fw-semibold mb-1">{{ row.label }}</div>
+        <div class="input-group input-group-sm mb-1 has-validation">
+          <span class="input-group-text">Vételezett</span>
+          <input
+            type="number"
+            class="form-control"
+            min="0"
+            placeholder="új érték"
+            [attr.aria-label]="row.label + ' vételezett energia'"
+            [class.is-invalid]="invalid()[fieldId(row.state.index, 'energyImportWh')]"
+            (change)="commit(row.state, 'energyImportWh', $event)"
+          />
+          <span class="input-group-text">Wh</span>
+        </div>
+        <div class="input-group input-group-sm has-validation">
+          <span class="input-group-text">Visszatáplált</span>
+          <input
+            type="number"
+            class="form-control"
+            min="0"
+            placeholder="új érték"
+            [attr.aria-label]="row.label + ' visszatáplált energia'"
+            [class.is-invalid]="invalid()[fieldId(row.state.index, 'energyExportWh')]"
+            (change)="commit(row.state, 'energyExportWh', $event)"
+          />
+          <span class="input-group-text">Wh</span>
+        </div>
+      </div>
+    }
+  </div>
+</details>
+
+@if (error(); as message) {
+  <div class="alert alert-danger py-2 small mt-2 mb-0" role="alert">{{ message }}</div>
+}

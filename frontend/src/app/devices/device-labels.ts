@@ -41,6 +41,26 @@ export function sensorKey(device: Device, index: number): string {
     : `temperature:${SHELLY_ADDON_FIRST_ID + index}`;
 }
 
+/** Egy mérőcsatorna neve: triphase profilban „A fázis”, monophase-ban „Csatorna 1”. */
+export function channelLabel(device: Device, index: number): string {
+  return (device.shelly?.emProfile ?? 'triphase') === 'triphase'
+    ? `${'ABC'[index] ?? index + 1} fázis`
+    : `Csatorna ${index + 1}`;
+}
+
+/** A mérőcsatornák komponensei a protokollban (3EM-63), a profil szerint. */
+export function channelComponents(device: Device): { power: string[]; data: string[] } {
+  const channels = device.channels ?? [];
+  if (channels.length === 0) return { power: [], data: [] };
+  if ((device.shelly?.emProfile ?? 'triphase') === 'triphase') {
+    return { power: ['em:0'], data: ['emdata:0'] };
+  }
+  return {
+    power: channels.map((c) => `em1:${c.index}`),
+    data: channels.map((c) => `em1data:${c.index}`),
+  };
+}
+
 /** Az eszköz MQTT topicjai a típusa és a beállításai szerint. */
 export function deviceTopics(device: Device): TopicRow[] {
   return device.type === 'tasmota' ? tasmotaTopics(device) : shellyTopics(device);
@@ -160,6 +180,23 @@ export function shellyTopics(device: Device): TopicRow[] {
         topic: `${prefix}/status/switch:${s.index}`,
         direction: 'ki',
         description: 'A kapcsoló teljes állapota',
+      });
+    }
+  }
+  if (config.statusNtf) {
+    const components = channelComponents(device);
+    for (const component of components.power) {
+      rows.push({
+        topic: `${prefix}/status/${component}`,
+        direction: 'ki',
+        description: 'Pillanatnyi mért értékek (teljesítmény, feszültség, áram)',
+      });
+    }
+    for (const component of components.data) {
+      rows.push({
+        topic: `${prefix}/status/${component}`,
+        direction: 'ki',
+        description: 'Energiaszámlálók (vételezett, visszatáplált), percenként',
       });
     }
   }

@@ -28,6 +28,7 @@
                 <select id="type" class="form-select" formControlName="type">
                   <option value="shelly-1pm">Shelly 1PM (1 kapcsoló)</option>
                   <option value="shelly-2pm">Shelly 2PM (2 kapcsoló)</option>
+                  <option value="shelly-3em-63">Shelly 3EM-63T Gen3 (háromfázisú mérő)</option>
                   <option value="tasmota">Tasmota</option>
                 </select>
               </div>
@@ -35,7 +36,7 @@
                 <div class="col-sm-6" formGroupName="shelly">
                   <label for="generation" class="form-label">Generáció</label>
                   <select id="generation" class="form-select" formControlName="generation">
-                    @for (gen of generations; track gen) {
+                    @for (gen of generations(); track gen) {
                       <option [ngValue]="gen">
                         {{ generationName(gen) }}
                       </option>
@@ -284,39 +285,52 @@
                     </div>
                   </div>
 
-                  <div class="col-12">
-                    <span class="form-label d-block">Shelly Add-on</span>
-                    <div class="d-flex flex-wrap align-items-center gap-3">
-                      <div class="form-check form-switch mb-0">
-                        <input
-                          id="addonEnabled"
-                          class="form-check-input"
-                          type="checkbox"
-                          role="switch"
-                          formControlName="addonEnabled"
-                        />
-                        <label for="addonEnabled" class="form-check-label">DS18B20 hőmérők</label>
+                  @if (isMeter()) {
+                    <div class="col-sm-6">
+                      <label for="emProfile" class="form-label">Mérőprofil</label>
+                      <select id="emProfile" class="form-select" formControlName="emProfile">
+                        <option value="triphase">Háromfázisú (em:0, emdata:0)</option>
+                        <option value="monophase">Három egyfázisú csatorna (em1:0–2)</option>
+                      </select>
+                      <div class="form-text">
+                        Háromfázisú bekötésnél triphase, három független körnél monophase.
                       </div>
-                      @if (form.controls.shelly.controls.addonEnabled.value) {
-                        <div class="d-flex align-items-center gap-2">
-                          <label for="sensorCount" class="form-label mb-0 small">Darab</label>
-                          <select
-                            id="sensorCount"
-                            class="form-select form-select-sm"
-                            style="width: 5rem"
-                            formControlName="sensorCount"
-                          >
-                            @for (n of addonCounts; track n) {
-                              <option [ngValue]="n">{{ n }}</option>
-                            }
-                          </select>
+                    </div>
+                  } @else {
+                    <div class="col-12">
+                      <span class="form-label d-block">Shelly Add-on</span>
+                      <div class="d-flex flex-wrap align-items-center gap-3">
+                        <div class="form-check form-switch mb-0">
+                          <input
+                            id="addonEnabled"
+                            class="form-check-input"
+                            type="checkbox"
+                            role="switch"
+                            formControlName="addonEnabled"
+                          />
+                          <label for="addonEnabled" class="form-check-label">DS18B20 hőmérők</label>
                         </div>
-                      }
+                        @if (form.controls.shelly.controls.addonEnabled.value) {
+                          <div class="d-flex align-items-center gap-2">
+                            <label for="sensorCount" class="form-label mb-0 small">Darab</label>
+                            <select
+                              id="sensorCount"
+                              class="form-select form-select-sm"
+                              style="width: 5rem"
+                              formControlName="sensorCount"
+                            >
+                              @for (n of addonCounts; track n) {
+                                <option [ngValue]="n">{{ n }}</option>
+                              }
+                            </select>
+                          </div>
+                        }
+                      </div>
+                      <div class="form-text">
+                        A hőmérők <code>temperature:100</code>-tól számozódnak.
+                      </div>
                     </div>
-                    <div class="form-text">
-                      A hőmérők <code>temperature:100</code>-tól számozódnak.
-                    </div>
-                  </div>
+                  }
                 </ng-container>
               }
 

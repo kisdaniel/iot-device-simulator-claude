@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import type { DeviceType, DeviceView } from '@iot-sim/shared';
 import { Api, errorMessage } from '../core/api';
 import { DeviceStore } from '../core/device-store';
-import { identity, switchLabel, typeLabel } from './device-labels';
+import { channelLabel, identity, switchLabel, typeLabel } from './device-labels';
 import { formatNumber, meterActive, meterValues } from './meter-values';
 
 @Component({
@@ -33,6 +33,15 @@ export class DeviceList {
   protected readonly typeLabel = typeLabel;
   protected readonly identity = identity;
   protected readonly switchLabel = switchLabel;
+  protected readonly channelLabel = channelLabel;
+
+  protected watts(value: number): string {
+    return `${formatNumber(value, 1)} W`;
+  }
+
+  protected channelTotal(device: DeviceView): number {
+    return (device.channels ?? []).reduce((sum, c) => sum + c.power, 0);
+  }
 
   protected power(device: DeviceView, state: DeviceView['switches'][number]): string {
     const power = meterValues(state, Date.now(), meterActive(device, state)).power;

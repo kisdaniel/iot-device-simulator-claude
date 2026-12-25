@@ -64,6 +64,15 @@
     </div>
   }
 
+  @if (d.channels?.length) {
+    <div class="card mb-4" data-testid="channels">
+      <div class="card-header fw-semibold">Fogyasztásmérő</div>
+      <div class="card-body">
+        <app-channel-editor [device]="d" [now]="now()" />
+      </div>
+    </div>
+  }
+
   <div class="row g-4">
     <div class="col-lg-5">
       @for (sw of d.switches; track sw.index) {
