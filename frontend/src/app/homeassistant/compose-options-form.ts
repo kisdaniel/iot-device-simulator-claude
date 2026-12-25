@@ -2,6 +2,8 @@ import { Component, computed, effect, inject, output, signal } from '@angular/co
 import {
   type BrokerSettingsView,
   type ComposeOptions,
+  ENERGY_MONITOR_CONFIG_PATH,
+  ENERGY_MONITOR_DEFAULT_IMAGE,
   SIMULATOR_DEFAULT_IMAGE,
   SIMULATOR_SEED_PATH,
 } from '@iot-sim/shared';
@@ -21,6 +23,8 @@ export interface ComposeFormState {
   simulator: boolean;
   simulatorImage: string;
   seedDevices: boolean;
+  energyMonitor: boolean;
+  energyMonitorImage: string;
 }
 
 export const INITIAL_COMPOSE_FORM: ComposeFormState = {
@@ -36,6 +40,8 @@ export const INITIAL_COMPOSE_FORM: ComposeFormState = {
   simulator: false,
   simulatorImage: SIMULATOR_DEFAULT_IMAGE,
   seedDevices: false,
+  energyMonitor: false,
+  energyMonitorImage: ENERGY_MONITOR_DEFAULT_IMAGE,
 };
 
 /** Az űrlap eredménye: a beállítások, vagy mezőnként a hibák. */
@@ -89,6 +95,12 @@ export function composeFormResult(state: ComposeFormState): ComposeFormResult {
       errors.simulatorImage = 'Érvényes képnév kell, pl. iot-device-simulator:latest.';
     }
   }
+  if (state.energyMonitor) {
+    const image = state.energyMonitorImage.trim();
+    if (!IMAGE.test(image) || image.length > 255) {
+      errors.energyMonitorImage = 'Érvényes képnév kell, pl. energy-monitor:latest.';
+    }
+  }
   if (Object.keys(errors).length > 0) return { options: null, errors };
 
   return {
@@ -114,6 +126,10 @@ export function composeFormResult(state: ComposeFormState): ComposeFormResult {
         enabled: state.simulator,
         image: state.simulatorImage.trim(),
         seedDevices: state.simulator && state.seedDevices,
+      },
+      energyMonitor: {
+        enabled: state.energyMonitor,
+        image: state.energyMonitorImage.trim(),
       },
     },
   };
@@ -148,6 +164,7 @@ export class ComposeOptionsForm {
     () => this.result().errors as Partial<Record<keyof ComposeFormState, string>>,
   );
   protected readonly seedPath = SIMULATOR_SEED_PATH;
+  protected readonly energyConfigPath = ENERGY_MONITOR_CONFIG_PATH;
 
   /** Minden változáskor: az érvényes beállítások, vagy null, ha valamelyik mező hibás. */
   readonly optionsChange = output<ComposeOptions | null>();
