@@ -1,6 +1,9 @@
 import {
   CHANNEL_POWER_MAX,
   CONFIG_FILE_VERSION,
+  FRONIUS_DEVICE_ID_PATTERN,
+  INVERTER_BATTERY_MAX,
+  INVERTER_PV_MAX,
   type DeviceType,
   SHELLY_ADDON_MAX_SENSORS,
   SHELLY_EM_PROFILES,
@@ -17,6 +20,7 @@ import {
 } from '@iot-sim/shared';
 import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
   ArrayMaxSize,
   IsArray,
   IsBoolean,
@@ -299,6 +303,74 @@ export class ConfigFileTasmotaDto {
   powerRetain?: boolean;
 }
 
+export class ConfigFileFroniusDto {
+  @IsString()
+  @Matches(FRONIUS_DEVICE_ID_PATTERN, {
+    message:
+      'a Fronius azonosító kisbetűkből, számokból és kötőjelből áll (legfeljebb 63 karakter)',
+  })
+  deviceId: string;
+
+  @IsOptional()
+  @IsIn([1, 3], { message: 'a fázisszám 1 vagy 3 lehet' })
+  phases?: 1 | 3;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  inverterDeviceId?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  hasMeter?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  meterDeviceId?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  hasBattery?: boolean;
+}
+
+export class ConfigFileInverterDto {
+  @IsOptional()
+  @IsNumber({}, { message: 'a napelem teljesítménye szám (W)' })
+  @Min(0)
+  @Max(INVERTER_PV_MAX)
+  pvPower?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'az akkumulátor teljesítménye szám (W)' })
+  @Min(-INVERTER_BATTERY_MAX)
+  @Max(INVERTER_BATTERY_MAX)
+  batteryPower?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a töltöttség szám (%)' })
+  @Min(0)
+  @Max(100)
+  soc?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(3)
+  @IsNumber({}, { each: true, message: 'a feszültség szám (V)' })
+  @Min(0, { each: true })
+  @Max(300, { each: true })
+  voltages?: [number, number, number];
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a számláló értéke szám (Wh)' })
+  @Min(0)
+  @Max(1e12)
+  energyTotalWh?: number;
+}
+
 export class ConfigFileDeviceDto {
   @IsString({ message: 'a név kötelező' })
   @IsNotEmpty({ message: 'a név nem lehet üres' })
@@ -314,7 +386,10 @@ export class ConfigFileDeviceDto {
   @IsBoolean()
   enabled?: boolean;
 
-  @ValidateIf((o: ConfigFileDeviceDto) => o.type !== 'tasmota')
+  @ValidateIf(
+    (o: ConfigFileDeviceDto) =>
+      o.type !== 'tasmota' && o.type !== 'fronius-gen24',
+  )
   @IsDefined({ message: 'Shelly eszköznél a shelly beállítás kötelező' })
   @ValidateNested()
   @Type(() => ConfigFileShellyDto)
@@ -343,6 +418,17 @@ export class ConfigFileDeviceDto {
   @ValidateNested({ each: true })
   @Type(() => ConfigFileChannelDto)
   channels?: ConfigFileChannelDto[];
+
+  @ValidateIf((o: ConfigFileDeviceDto) => o.type === 'fronius-gen24')
+  @IsDefined({ message: 'Fronius eszköznél a fronius beállítás kötelező' })
+  @ValidateNested()
+  @Type(() => ConfigFileFroniusDto)
+  fronius?: ConfigFileFroniusDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ConfigFileInverterDto)
+  inverter?: ConfigFileInverterDto;
 }
 
 export class ConfigFileBrokerDto {

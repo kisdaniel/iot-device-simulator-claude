@@ -10,11 +10,13 @@ import type {
   ChangeSource,
   ChannelPatch,
   DeviceProfile,
+  InverterPatch,
   MeterPatch,
   ProfileContext,
   SensorPatch,
 } from './device-profile.js';
 import { commitChannel } from './channel.js';
+import { commitInverter, inverterAcPower } from './inverter.js';
 import { commitDeviceEnergy, meterActive } from './meter.js';
 
 export interface SimulatedDeviceOptions {
@@ -91,12 +93,18 @@ export class SimulatedDevice {
     this.unsubscribers = patterns.map((p) =>
       this.options.gateway.subscribe(p, this.handler),
     );
-    if (this.options.gateway.isConnected) this.announce();
+    if (this.isHttp) this.setOnline(true);
+    else if (this.options.gateway.isConnected) this.announce();
+  }
+
+  /** HTTP-n elérhető eszköz (Fronius): a brokerkapcsolat nem érinti. */
+  get isHttp(): boolean {
+    return this.profile?.transport === 'http';
   }
 
   /** Bejelentkezés: elérhető üzenet és kezdő állapot. Minden (újra)csatlakozás után lefut. */
   announce(): void {
-    if (!this.started || !this.profile) return;
+    if (!this.started || !this.profile || this.isHttp) return;
     const profile = this.profile;
     this.guard('onStart', () => profile.onStart(this.ctx));
     this.setOnline(true);
@@ -104,7 +112,7 @@ export class SimulatedDevice {
 
   /** A brokerkapcsolat megszakadt: az eszköz nem tud üzenni, de a feliratkozásai megmaradnak. */
   suspend(): void {
-    this.setOnline(false);
+    if (!this.isHttp) this.setOnline(false);
   }
 
   /** Kiteszi a nem elérhető üzenetet, majd leiratkozik. */
@@ -202,6 +210,29 @@ export class SimulatedDevice {
     });
   }
 
+  /** Inverter (Fronius) mezői; a számláló előbb a régi teljesítménnyel rögzül. */
+  setInverter(patch: InverterPatch): void {
+    const inverter = this.device.inverter;
+    if (!inverter) throw new RangeError('Az eszköznek nincs invertere.');
+    commitInverter(inverter, new Date(), this.device.fronius?.hasBattery);
+    Object.assign(inverter, patch);
+    this.options.onStateChange(this);
+  }
+
+  /**
+   * HTTP-kérés naplózása (Fronius Solar API): a bejövő kérés útvonala és a
+   * válasz kerül az üzenetnaplóba, mint az MQTT-üzenetek.
+   */
+  logHttp(request: string, response: unknown): void {
+    this.record('in', request, '', false);
+    this.record(
+      'out',
+      request,
+      typeof response === 'string' ? response : JSON.stringify(response),
+      false,
+    );
+  }
+
   /** Hőmérő értéke vagy hibaállapota; lekapcsolt eszközön is állítható. */
   setSensor(index: number, patch: SensorPatch): void {
     const state = this.device.sensors.find((s) => s.index === index);
@@ -221,6 +252,12 @@ export class SimulatedDevice {
   commitEnergy(now: Date): void {
     commitDeviceEnergy(this.device, now);
     for (const state of this.device.channels ?? []) commitChannel(state, now);
+    if (this.device.inverter)
+      commitInverter(
+        this.device.inverter,
+        now,
+        this.device.fronius?.hasBattery,
+      );
   }
 
   /** Igaz, ha valamelyik kimenet éppen fogyaszt, azaz a számláló nő. */
@@ -228,7 +265,10 @@ export class SimulatedDevice {
     return (
       this.device.switches.some(
         (s) => (s.meter?.loadPower ?? 0) > 0 && meterActive(this.device, s),
-      ) || (this.device.channels ?? []).some((c) => c.power !== 0)
+      ) ||
+      (this.device.channels ?? []).some((c) => c.power !== 0) ||
+      (this.device.inverter !== undefined &&
+        inverterAcPower(this.device.inverter) > 0)
     );
   }
 
