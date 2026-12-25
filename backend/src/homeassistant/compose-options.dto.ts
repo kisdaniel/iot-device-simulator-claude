@@ -108,6 +108,19 @@ export class ComposeSimulatorDto {
   seedDevices: boolean;
 }
 
+export class ComposeEnergyMonitorDto {
+  @IsBoolean()
+  enabled: boolean;
+
+  @IsString()
+  @MaxLength(255)
+  @Matches(IMAGE, {
+    message:
+      'a kép neve érvényes Docker képhivatkozás (pl. energy-monitor:latest)',
+  })
+  image: string;
+}
+
 /** A POST /api/homeassistant/compose törzse (ComposeOptions). */
 export class ComposeOptionsDto implements ComposeOptions {
   @ValidateNested()
@@ -129,4 +142,9 @@ export class ComposeOptionsDto implements ComposeOptions {
   @ValidateNested()
   @Type(() => ComposeSimulatorDto)
   simulator: ComposeSimulatorDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ComposeEnergyMonitorDto)
+  energyMonitor?: ComposeEnergyMonitorDto;
 }

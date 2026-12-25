@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BrokerModule } from './broker/broker.module.js';
 import { AppConfigModule } from './config/config.module.js';
 import { ConfigIoModule } from './config-io/config-io.module.js';
+import { EnergyMonitorModule } from './energy-monitor/energy-monitor.module.js';
 import { FroniusModule } from './fronius/fronius.module.js';
 import { SwitchGroupsModule } from './switch-groups/switch-groups.module.js';
 import { DevicesModule } from './devices/devices.module.js';
@@ -23,6 +24,7 @@ import { StorageModule } from './storage/storage.module.js';
     ConfigIoModule,
     SwitchGroupsModule,
     FroniusModule,
+    EnergyMonitorModule,
   ],
   controllers: [HealthController],
 })

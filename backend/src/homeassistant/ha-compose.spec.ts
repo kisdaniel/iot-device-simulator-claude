@@ -274,3 +274,69 @@ describe('buildHomeAssistantCompose', () => {
     });
   });
 });
+
+describe('docker-compose – energiamonitor', () => {
+  const base = {
+    mosquitto: { enabled: true, auth: { username: 'iot', password: 'titok' } },
+    broker: null,
+    nodeRed: { enabled: false },
+    simulator: {
+      enabled: true,
+      image: 'iot-device-simulator:latest',
+      seedDevices: false,
+    },
+    energyMonitor: { enabled: true, image: 'energy-monitor:latest' },
+  };
+
+  it('az energiamonitor a compose brokeréhez és a szimulátorhoz kapcsolódik', () => {
+    const result = buildHomeAssistantCompose({
+      timeZone: 'Europe/Budapest',
+      options: base,
+    });
+    const service = parse(result.compose).services['energy-monitor'];
+    expect(service).toMatchObject({
+      image: 'energy-monitor:latest',
+      pull_policy: 'never',
+      ports: ['${ENERGY_MONITOR_PORT:-3100}:3100'],
+      environment: {
+        ENERGY_CONFIG: '/config/energy.yaml',
+        DATA_DIR: '/data',
+        MQTT_URL: 'mqtt://mosquitto:1883',
+        MQTT_USERNAME: 'iot',
+        MQTT_PASSWORD: 'titok',
+      },
+      volumes: [
+        './energy-monitor/config:/config:ro',
+        './energy-monitor/data:/data',
+      ],
+    });
+    expect(Object.keys(service.depends_on)).toEqual([
+      'setup',
+      'mosquitto',
+      'simulator',
+    ]);
+    expect(service.extra_hosts).toBeUndefined();
+    expect(result.compose).toContain('energy-monitor/config/energy.yaml');
+    expect(parse(result.compose).services.setup.command[0]).toContain(
+      'mkdir -p /energy-monitor/config /energy-monitor/data',
+    );
+  });
+
+  it('szimulátor nélkül a gépet a host.docker.internal név éri el, és figyelmeztet', () => {
+    const result = buildHomeAssistantCompose({
+      timeZone: 'UTC',
+      options: { ...base, simulator: { ...base.simulator, enabled: false } },
+    });
+    expect(
+      parse(result.compose).services['energy-monitor'].extra_hosts,
+    ).toEqual(['host.docker.internal:host-gateway']);
+    expect(
+      result.warnings.some((w) => w.includes('host.docker.internal:3000')),
+    ).toBe(true);
+  });
+
+  it('alapból nincs benne', () => {
+    const result = buildHomeAssistantCompose({ timeZone: 'UTC' });
+    expect(parse(result.compose).services['energy-monitor']).toBeUndefined();
+  });
+});
