@@ -1,6 +1,8 @@
 import type {
   Device,
   EnergyChannelState,
+  FroniusConfig,
+  InverterState,
   MeterState,
   ShellyConfig,
   SwitchState,
@@ -38,17 +40,20 @@ function toSwitch(row: SwitchEntity): SwitchState {
 
 /** A Shelly deviceId, ill. a Tasmota topic: az eszközök között egyedi azonosító. */
 export function deviceIdentity(device: Device): string {
+  if (device.fronius) return `fronius:${device.fronius.deviceId}`;
   return device.shelly?.deviceId ?? device.tasmota?.topic ?? device.id;
 }
 
 /** A `devices.state` oszlop tartalma. */
 interface StoredState {
   channels?: EnergyChannelState[];
+  inverter?: InverterState;
 }
 
 /** Adatbázissorokból a közös `Device` típus. */
 export function toDevice(entity: DeviceEntity): Device {
-  const config = JSON.parse(entity.config) as ShellyConfig | TasmotaConfig;
+  const config = JSON.parse(entity.config) as
+    ShellyConfig | TasmotaConfig | FroniusConfig;
   const state = entity.state ? (JSON.parse(entity.state) as StoredState) : {};
   return {
     id: entity.id,
@@ -57,7 +62,9 @@ export function toDevice(entity: DeviceEntity): Device {
     enabled: entity.enabled,
     ...(entity.type === 'tasmota'
       ? { tasmota: config as TasmotaConfig }
-      : { shelly: config as ShellyConfig }),
+      : entity.type === 'fronius-gen24'
+        ? { fronius: config as FroniusConfig }
+        : { shelly: config as ShellyConfig }),
     switches: [...(entity.switches ?? [])]
       .sort((a, b) => a.idx - b.idx)
       .map(toSwitch),
@@ -70,6 +77,7 @@ export function toDevice(entity: DeviceEntity): Device {
         error: s.error,
       })),
     ...(state.channels ? { channels: state.channels } : {}),
+    ...(state.inverter ? { inverter: state.inverter } : {}),
   };
 }
 
@@ -77,6 +85,7 @@ export function toDevice(entity: DeviceEntity): Device {
 export function stateColumn(device: Device): string | null {
   const state: StoredState = {};
   if (device.channels) state.channels = device.channels;
+  if (device.inverter) state.inverter = device.inverter;
   return Object.keys(state).length > 0 ? JSON.stringify(state) : null;
 }
 
@@ -130,9 +139,7 @@ export function deviceColumns(
     name: device.name,
     type: device.type,
     enabled: device.enabled,
-    config: JSON.stringify(
-      device.type === 'tasmota' ? device.tasmota : device.shelly,
-    ),
+    config: JSON.stringify(device.tasmota ?? device.fronius ?? device.shelly),
     identity: deviceIdentity(device),
     state: stateColumn(device),
   };

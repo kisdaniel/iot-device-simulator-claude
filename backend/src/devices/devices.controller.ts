@@ -15,6 +15,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   CreateDeviceDto,
   SetChannelDto,
+  SetInverterDto,
   SetMeterDto,
   SetSensorDto,
   SetSwitchDto,
@@ -152,6 +153,18 @@ export class DevicesController {
     @Body() dto: SetChannelDto,
   ): DeviceView {
     return this.devices.setChannel(id, index, dto);
+  }
+
+  @Put(':id/inverter')
+  @ApiOperation({
+    summary:
+      'Fronius inverter: napelem- és akkuteljesítmény, töltöttség, feszültségek, számláló',
+  })
+  setInverter(
+    @Param('id') id: string,
+    @Body() dto: SetInverterDto,
+  ): DeviceView {
+    return this.devices.setInverter(id, dto);
   }
 
   @Post(':id/channels/:index/reset')

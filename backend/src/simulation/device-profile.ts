@@ -3,6 +3,7 @@ import type {
   DeviceType,
   EnergyChannelState,
   SetChannelRequest,
+  SetInverterRequest,
   MeterState,
   SwitchState,
   TemperatureState,
@@ -27,6 +28,9 @@ export type MeterPatch = Partial<
 
 /** Az energiamérő-csatorna állítható mezői. */
 export type ChannelPatch = SetChannelRequest;
+
+/** Az inverter állítható mezői. */
+export type InverterPatch = SetInverterRequest;
 
 /** A hőmérő állítható mezői. */
 export type SensorPatch = Partial<Pick<TemperatureState, 'tC' | 'error'>>;
@@ -72,6 +76,12 @@ export interface ProfileContext {
  */
 export interface DeviceProfile {
   readonly type: DeviceType;
+  /**
+   * `mqtt` (alapértelmezett): a közös brokerkapcsolaton él, elérhetősége a
+   * kapcsolattól függ. `http`: a szimulátor saját HTTP-szerverén érhető el
+   * (Fronius Solar API), a brokertől függetlenül elérhető.
+   */
+  readonly transport?: 'mqtt' | 'http';
   /** A parancstopicok mintái, amelyekre az eszköz feliratkozik. */
   subscriptions(device: Device): string[];
   /** Elérhető üzenet és kezdő állapot; minden (újra)csatlakozás után lefut. */

@@ -83,6 +83,12 @@ export function buildHomeAssistantConfig(
       );
       continue;
     }
+    if (device.fronius) {
+      warnings.push(
+        `${device.name}: kimaradt, mert a Fronius nem MQTT-n, hanem a Solar API-n (HTTP) érhető el, a szimulátorban a /api/fronius/${device.fronius.deviceId} előtag alatt. A Home Assistant Fronius integrációja csak címet (host) fogad, útvonal-előtagot nem, ezért ide nem köthető be.`,
+      );
+      continue;
+    }
     if (device.shelly) addShelly(device, entities, warnings);
     else if (device.tasmota) addTasmota(device, entities);
     else continue;
