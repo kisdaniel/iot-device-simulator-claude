@@ -17,6 +17,7 @@ import type {
   SetSensorRequest,
   UpdateDeviceRequest,
   SetChannelRequest,
+  SetInverterRequest,
 } from '@iot-sim/shared';
 import { Observable } from 'rxjs';
 
@@ -80,6 +81,10 @@ export class Api {
 
   setChannel(id: string, index: number, patch: SetChannelRequest): Observable<DeviceView> {
     return this.http.put<DeviceView>(`/api/devices/${id}/channels/${index}`, patch);
+  }
+
+  setInverter(id: string, patch: SetInverterRequest): Observable<DeviceView> {
+    return this.http.put<DeviceView>(`/api/devices/${id}/inverter`, patch);
   }
 
   resetChannel(id: string, index: number): Observable<DeviceView> {

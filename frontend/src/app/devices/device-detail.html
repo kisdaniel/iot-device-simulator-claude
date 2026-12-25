@@ -64,9 +64,20 @@
     </div>
   }
 
+  @if (d.inverter) {
+    <div class="card mb-4" data-testid="inverter">
+      <div class="card-header fw-semibold">Inverter</div>
+      <div class="card-body">
+        <app-inverter-editor [device]="d" [now]="now()" />
+      </div>
+    </div>
+  }
+
   @if (d.channels?.length) {
     <div class="card mb-4" data-testid="channels">
-      <div class="card-header fw-semibold">Fogyasztásmérő</div>
+      <div class="card-header fw-semibold">
+        {{ d.fronius ? 'Smart Meter (betáplálási pont)' : 'Fogyasztásmérő' }}
+      </div>
       <div class="card-body">
         <app-channel-editor [device]="d" [now]="now()" />
       </div>
@@ -119,7 +130,7 @@
       }
 
       <div class="card">
-        <div class="card-header">MQTT topicok</div>
+        <div class="card-header">{{ d.fronius ? 'Solar API végpontok' : 'MQTT topicok' }}</div>
         <ul class="list-group list-group-flush small">
           @for (row of topics(); track row.topic) {
             <li class="list-group-item">
