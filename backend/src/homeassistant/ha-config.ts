@@ -245,6 +245,102 @@ function addShelly(
       ),
     );
   }
+
+  // 3EM-63: fázisonként (triphase: em:0, emdata:0) vagy csatornánként (monophase).
+  const energySpec = (key: string, label: string, template: string) =>
+    ({
+      key,
+      label,
+      unit: 'Wh',
+      deviceClass: 'energy',
+      stateClass: 'total_increasing',
+      template,
+    }) satisfies SensorSpec;
+  const channelSensors: {
+    component: string;
+    name: string;
+    spec: SensorSpec;
+  }[] = [];
+  const triphase = (config.emProfile ?? 'triphase') === 'triphase';
+  for (const state of device.channels ?? []) {
+    const phase = 'abc'[state.index];
+    const label = triphase
+      ? `${phase.toUpperCase()} fázis`
+      : `Csatorna ${state.index + 1}`;
+    const power = triphase ? 'em:0' : `em1:${state.index}`;
+    const data = triphase ? 'emdata:0' : `em1data:${state.index}`;
+    const field = (name: string) => (triphase ? `${phase}_${name}` : name);
+    const n = state.index;
+    channelSensors.push(
+      {
+        component: power,
+        name: `${label} teljesítmény`,
+        spec: measurement(`power_${n}`, '', 'W', 'power', field('act_power')),
+      },
+      {
+        component: power,
+        name: `${label} feszültség`,
+        spec: measurement(`voltage_${n}`, '', 'V', 'voltage', field('voltage')),
+      },
+      {
+        component: power,
+        name: `${label} áramerősség`,
+        spec: measurement(`current_${n}`, '', 'A', 'current', field('current')),
+      },
+      {
+        component: data,
+        name: `${label} vételezett energia`,
+        spec: energySpec(
+          `energy_${n}`,
+          '',
+          triphase ? field('total_act_energy') : 'total_act_energy',
+        ),
+      },
+      {
+        component: data,
+        name: `${label} visszatáplált energia`,
+        spec: energySpec(
+          `energy_returned_${n}`,
+          '',
+          triphase ? field('total_act_ret_energy') : 'total_act_ret_energy',
+        ),
+      },
+    );
+  }
+  if (triphase && (device.channels?.length ?? 0) > 0) {
+    channelSensors.push(
+      {
+        component: 'em:0',
+        name: 'Összteljesítmény',
+        spec: measurement('power_total', '', 'W', 'power', 'total_act_power'),
+      },
+      {
+        component: 'emdata:0',
+        name: 'Vételezett energia',
+        spec: energySpec('energy_total', '', 'total_act'),
+      },
+      {
+        component: 'emdata:0',
+        name: 'Visszatáplált energia',
+        spec: energySpec('energy_returned_total', '', 'total_act_ret'),
+      },
+    );
+  }
+  for (const { component, name, spec } of channelSensors) {
+    const source = stateFor(component, spec.template);
+    if (!source) continue;
+    entities.sensor.push(
+      sensor(
+        name,
+        `${UNIQUE_PREFIX}_${id}_${spec.key}`,
+        source.state_topic,
+        guarded(source.json, source.json),
+        spec,
+        availability,
+        deviceBlock,
+      ),
+    );
+  }
 }
 
 function addTasmota(device: Device, entities: Entities): void {

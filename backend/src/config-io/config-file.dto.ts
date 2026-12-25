@@ -1,8 +1,11 @@
 import {
+  CHANNEL_POWER_MAX,
   CONFIG_FILE_VERSION,
   type DeviceType,
   SHELLY_ADDON_MAX_SENSORS,
+  SHELLY_EM_PROFILES,
   SHELLY_GENERATIONS,
+  type ShellyEmProfile,
   type ShellyGeneration,
   TASMOTA_MAX_RELAYS,
   TASMOTA_MAX_SENSORS,
@@ -115,6 +118,55 @@ export class ConfigFileSwitchDto {
   meter?: ConfigFileMeterDto;
 }
 
+export class ConfigFileChannelDto {
+  @IsInt({ message: 'a sorszám nemnegatív egész szám' })
+  @Min(0)
+  index: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a teljesítmény szám (W)' })
+  @Min(-CHANNEL_POWER_MAX)
+  @Max(CHANNEL_POWER_MAX)
+  power?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a feszültség szám (V)' })
+  @Min(0)
+  @Max(300)
+  voltage?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a teljesítménytényező szám' })
+  @Min(0)
+  @Max(1)
+  powerFactor?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a frekvencia szám (Hz)' })
+  @Min(45)
+  @Max(65)
+  frequency?: number;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({}, { message: 'az áramerősség szám (A) vagy null' })
+  @Min(0)
+  @Max(100)
+  currentOverride?: number | null;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a számláló értéke szám (Wh)' })
+  @Min(0)
+  @Max(1e12)
+  energyImportWh?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'a számláló értéke szám (Wh)' })
+  @Min(0)
+  @Max(1e12)
+  energyExportWh?: number;
+}
+
 export class ConfigFileSensorDto {
   @IsInt({ message: 'a sorszám nemnegatív egész szám' })
   @Min(0)
@@ -182,6 +234,12 @@ export class ConfigFileShellyDto {
   @ValidateNested()
   @Type(() => ConfigFileAddonDto)
   addon?: ConfigFileAddonDto;
+
+  @IsOptional()
+  @IsIn(SHELLY_EM_PROFILES, {
+    message: 'a mérőprofil triphase vagy monophase lehet',
+  })
+  emProfile?: ShellyEmProfile;
 }
 
 export class ConfigFileTasmotaDto {
@@ -279,6 +337,12 @@ export class ConfigFileDeviceDto {
   @ValidateNested({ each: true })
   @Type(() => ConfigFileSensorDto)
   sensors?: ConfigFileSensorDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ConfigFileChannelDto)
+  channels?: ConfigFileChannelDto[];
 }
 
 export class ConfigFileBrokerDto {

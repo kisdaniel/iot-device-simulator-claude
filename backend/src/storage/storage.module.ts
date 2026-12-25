@@ -12,6 +12,7 @@ import { SwitchEntity } from './entities/switch.entity.js';
 import { TemperatureSensorEntity } from './entities/temperature-sensor.entity.js';
 import { InitialSchema1794650000000 } from './migrations/1794650000000-initial-schema.js';
 import { SwitchGroups1795900000000 } from './migrations/1795900000000-switch-groups.js';
+import { DeviceState1796700000000 } from './migrations/1796700000000-device-state.js';
 import { DeviceStore } from './device.store.js';
 import { SettingsStore } from './settings.store.js';
 import { SwitchGroupStore } from './switch-group.store.js';
@@ -27,6 +28,7 @@ export const ENTITIES = [
 export const MIGRATIONS = [
   InitialSchema1794650000000,
   SwitchGroups1795900000000,
+  DeviceState1796700000000,
 ];
 
 export const DATABASE_FILE = 'simulator.sqlite';

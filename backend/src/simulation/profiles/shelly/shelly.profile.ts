@@ -1,5 +1,6 @@
 import {
   type Device,
+  type EnergyChannelState,
   type ShellyDeviceType,
   shellyTopicPrefix,
   type SwitchState,
@@ -21,6 +22,7 @@ import {
   temperatureId,
   temperatureStatus,
 } from './shelly-status.js';
+import { em1Config, emComponents, emConfig, emProfile } from './shelly-em.js';
 
 const BROADCAST_COMMAND_TOPIC = 'shellies/command';
 const BROADCAST_ANNOUNCE_TOPIC = 'shellies/announce';
@@ -170,6 +172,39 @@ export class ShellyProfile implements DeviceProfile {
   }
 
   /**
+   * Mérőcsatorna változott (3EM-63): a megváltozott mezők NotifyStatus-ban, a teljes
+   * komponens a status/<komponens> topicon. A valós eszköz küszöbönként jelent;
+   * teszteléshez a minden kézi változás jelentése hasznosabb.
+   */
+  onChannelsChanged(
+    ctx: ProfileContext,
+    before: readonly EnergyChannelState[],
+  ): void {
+    const now = new Date();
+    const previous = emComponents(
+      { ...ctx.device, channels: structuredClone([...before]) },
+      now,
+    );
+    const current = emComponents(ctx.device, now);
+    const params: Record<string, unknown> = {};
+    const changedComponents: string[] = [];
+    for (const [component, after] of Object.entries(current)) {
+      const changed = changedFields(previous[component] ?? {}, after);
+      if (Object.keys(changed).length === 0) continue;
+      params[component] = { id: after.id, ...changed };
+      changedComponents.push(component);
+    }
+    if (changedComponents.length === 0) return;
+    this.notify(ctx, params, now);
+    const config = shellyConfig(ctx.device);
+    if (config.statusNtf) {
+      const prefix = shellyTopicPrefix(config);
+      for (const component of changedComponents)
+        ctx.publish(`${prefix}/status/${component}`, current[component]);
+    }
+  }
+
+  /**
    * Minden egész percben: a percenkénti bontás léptetése, majd az energiaszámláló
    * jelentése (NotifyStatus és status/switch:N).
    */
@@ -222,6 +257,14 @@ export class ShellyProfile implements DeviceProfile {
         ctx.publish(`${prefix}/status/switch:${state.index}`, status);
       }
     }
+    // A mérőcsatornák számlálói (emdata, em1data) is percenként jelentődnek.
+    for (const [component, status] of Object.entries(
+      emComponents(ctx.device, now, 'data'),
+    )) {
+      params[component] = status;
+      if (config.statusNtf)
+        ctx.publish(`${prefix}/status/${component}`, status);
+    }
     if (config.rpcNtf) {
       ctx.publish(`${prefix}/events/rpc`, {
         src: config.deviceId,
@@ -230,6 +273,22 @@ export class ShellyProfile implements DeviceProfile {
         params,
       });
     }
+  }
+
+  private notify(
+    ctx: ProfileContext,
+    components: Record<string, unknown>,
+    now: Date,
+  ): void {
+    const config = shellyConfig(ctx.device);
+    if (!config.rpcNtf) return;
+    const prefix = shellyTopicPrefix(config);
+    ctx.publish(`${prefix}/events/rpc`, {
+      src: config.deviceId,
+      dst: `${prefix}/events`,
+      method: 'NotifyStatus',
+      params: { ts: shellyTimestamp(now), ...components },
+    });
   }
 
   private notifyChange(
@@ -334,6 +393,34 @@ export class ShellyProfile implements DeviceProfile {
           throw new RpcError(404, `No handler for ${method}`);
         }
         return addonPeripherals(ctx.device);
+      case 'em.getstatus':
+      case 'emdata.getstatus':
+      case 'em1.getstatus':
+      case 'em1data.getstatus': {
+        const component = this.emComponentParam(ctx, method, params);
+        return emComponents(ctx.device, now)[component];
+      }
+      case 'em.getconfig':
+        this.emComponentParam(ctx, 'em.getstatus', params);
+        return emConfig();
+      case 'em1.getconfig': {
+        const component = this.emComponentParam(ctx, 'em1.getstatus', params);
+        const index = Number(component.split(':')[1]);
+        return em1Config(ctx.device.channels![index]);
+      }
+      case 'emdata.resetcounters':
+        this.emComponentParam(ctx, 'emdata.getstatus', params);
+        ctx.resetChannelEnergy();
+        return null;
+      case 'em1data.resetcounters': {
+        const component = this.emComponentParam(
+          ctx,
+          'em1data.getstatus',
+          params,
+        );
+        ctx.resetChannelEnergy(Number(component.split(':')[1]));
+        return null;
+      }
       case 'switch.getconfig':
         return switchConfig(this.switchParam(ctx, params));
       case 'shelly.getstatus':
@@ -362,6 +449,35 @@ export class ShellyProfile implements DeviceProfile {
       byMinute(ctx, state.index),
       timerState(ctx).get(state.index),
     );
+  }
+
+  /**
+   * Az EM-metódus komponense (`em:0`, `em1:2` …). Ha az eszköznek nincs ilyen
+   * komponense (pl. kapcsoló, vagy a másik profil), a metódus ismeretlen, mint a
+   * valós eszközön.
+   */
+  private emComponentParam(
+    ctx: ProfileContext,
+    method: string,
+    params: RpcParams,
+  ): string {
+    const kind = method.toLowerCase().split('.')[0];
+    const available =
+      (ctx.device.channels?.length ?? 0) > 0 &&
+      (kind.startsWith('em1')
+        ? emProfile(ctx.device) === 'monophase'
+        : emProfile(ctx.device) === 'triphase');
+    if (!available) throw new RpcError(404, `No handler for ${method}`);
+    if (params.id === undefined)
+      throw new RpcError(-103, "Missing required argument 'id'!");
+    const component = `${kind}:${JSON.stringify(params.id)}`;
+    if (!(component in emComponents(ctx.device, new Date()))) {
+      throw new RpcError(
+        -105,
+        `Argument 'id', value ${JSON.stringify(params.id)} not found!`,
+      );
+    }
+    return component;
   }
 
   private sensorParam(
@@ -424,6 +540,17 @@ export class ShellyProfile implements DeviceProfile {
     command: string,
   ): void {
     const prefix = shellyTopicPrefix(shellyConfig(ctx.device));
+    const em = emComponents(ctx.device, new Date());
+    if (component in em) {
+      if (command === 'status_update')
+        ctx.publish(`${prefix}/status/${component}`, em[component]);
+      else
+        ctx.publish(
+          `${prefix}/error/${component}`,
+          `Unsupported command: ${command}`,
+        );
+      return;
+    }
     const match = /^switch:(\d+)$/.exec(component);
     const state = match
       ? ctx.device.switches.find((s) => s.index === Number(match[1]))
@@ -472,6 +599,11 @@ export class ShellyProfile implements DeviceProfile {
         `${prefix}/status/temperature:${temperatureId(state)}`,
         temperatureStatus(state),
       );
+    }
+    for (const [component, status] of Object.entries(
+      emComponents(ctx.device, now),
+    )) {
+      ctx.publish(`${prefix}/status/${component}`, status);
     }
   }
 }

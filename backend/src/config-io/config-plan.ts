@@ -8,9 +8,12 @@ import {
   type ImportError,
   type ImportItem,
   type ImportMode,
+  isEnergyMeterType,
   type MeterState,
+  SHELLY_CHANNEL_COUNT,
   SHELLY_MODELS,
   SHELLY_SWITCH_COUNT,
+  SHELLY_TYPE_GENERATIONS,
   type ShellyConfig,
   type ShellyDeviceType,
   shellyDeviceId,
@@ -26,6 +29,7 @@ import {
   normalizeFullTopic,
   resizeSwitches,
 } from '../devices/devices.service.js';
+import { commitChannel, defaultChannel } from '../simulation/channel.js';
 import { commitDeviceEnergy, defaultMeter } from '../simulation/meter.js';
 import { resizeSensors } from '../simulation/sensors.js';
 import { ConfigFileDto, type ConfigFileDeviceDto } from './config-file.dto.js';
@@ -162,7 +166,10 @@ export function exportConfig(
     ...(broker ? { broker } : {}),
     devices: devices.map((source) => {
       const device = structuredClone(source);
-      if (includeState) commitDeviceEnergy(device, now);
+      if (includeState) {
+        commitDeviceEnergy(device, now);
+        for (const state of device.channels ?? []) commitChannel(state, now);
+      }
       const entry: ConfigFileDevice = {
         name: device.name,
         type: device.type,
@@ -176,6 +183,11 @@ export function exportConfig(
           output: s.output,
           ...(s.meter ? { meter: exportMeter(s.meter) } : {}),
         }));
+      }
+      if (includeState && device.channels) {
+        entry.channels = device.channels.map(
+          ({ energyUpdatedAt: _updatedAt, ...rest }) => rest,
+        );
       }
       if (device.sensors.length > 0) {
         // A cím a hőmérő azonosítója, ezért állapot nélkül is megmarad.
@@ -205,6 +217,22 @@ function buildShelly(
 ): Device | null {
   const type = entry.type as ShellyDeviceType;
   const s = entry.shelly!;
+  if (!SHELLY_TYPE_GENERATIONS[type].includes(s.generation)) {
+    fail(
+      'shelly.generation',
+      `${type}: csak ${SHELLY_TYPE_GENERATIONS[type].join(', ')}. generáció választható`,
+    );
+    return null;
+  }
+  const meterOnly = isEnergyMeterType(type);
+  if (meterOnly && s.addon?.enabled) {
+    fail('shelly.addon', 'a Shelly 3EM-63-hoz nem csatlakoztatható Add-on');
+    return null;
+  }
+  if (!meterOnly && s.emProfile !== undefined) {
+    fail('shelly.emProfile', 'mérőprofil csak Shelly 3EM-63-nál adható meg');
+    return null;
+  }
   const prefix = SHELLY_MODELS[type][s.generation].idPrefix;
   const deviceId = s.deviceId.toLowerCase();
   const mac = deviceId.slice(prefix.length + 1);
@@ -251,9 +279,20 @@ function buildShelly(
       statusNtf: s.statusNtf ?? true,
       enableControl: s.enableControl ?? true,
       addon,
+      ...(meterOnly ? { emProfile: s.emProfile ?? 'triphase' } : {}),
     },
     switches,
     sensors: resizeSensors(current?.sensors ?? [], addon.sensorCount),
+    ...(SHELLY_CHANNEL_COUNT[type] > 0
+      ? {
+          channels: Array.from({ length: SHELLY_CHANNEL_COUNT[type] }, (_, i) =>
+            structuredClone(
+              current?.channels?.find((c) => c.index === i) ??
+                defaultChannel(i, now),
+            ),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -342,6 +381,33 @@ function applyState(
         energyUpdatedAt: now.toISOString(),
       });
     }
+  });
+
+  const seenChannels = new Set<number>();
+  entry.channels?.forEach((item, k) => {
+    const channels = device.channels ?? [];
+    const state = channels.find((c) => c.index === item.index);
+    if (!state) {
+      fail(
+        `channels[${k}].index`,
+        channels.length === 0
+          ? 'az eszköznek nincs mérőcsatornája'
+          : `nincs ${item.index}. mérőcsatorna; a sorszám 0 és ${channels.length - 1} között lehet`,
+      );
+      return;
+    }
+    if (seenChannels.has(item.index)) {
+      fail(
+        `channels[${k}].index`,
+        `a(z) ${item.index}. mérőcsatorna kétszer szerepel`,
+      );
+      return;
+    }
+    seenChannels.add(item.index);
+    const { index: _index, ...fields } = item;
+    Object.assign(state, definedOnly(fields), {
+      energyUpdatedAt: now.toISOString(),
+    });
   });
 
   const seenSensors = new Set<number>();
@@ -446,6 +512,7 @@ function sameDevice(a: Device, b: Device): boolean {
       switches: d.switches.map((s) =>
         s.meter ? { ...s, meter: { ...s.meter, energyUpdatedAt: '' } } : s,
       ),
+      channels: d.channels?.map((c) => ({ ...c, energyUpdatedAt: '' })),
     });
   return normalize(a) === normalize(b);
 }

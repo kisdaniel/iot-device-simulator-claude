@@ -14,6 +14,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   CreateDeviceDto,
+  SetChannelDto,
   SetMeterDto,
   SetSensorDto,
   SetSwitchDto,
@@ -138,6 +139,29 @@ export class DevicesController {
     @Body() dto: SetSensorDto,
   ): DeviceView {
     return this.devices.setSensor(id, index, dto);
+  }
+
+  @Put(':id/channels/:index')
+  @ApiOperation({
+    summary:
+      'Energiamérő-csatorna (fázis) mért értékei; csak a megadott mezők változnak',
+  })
+  setChannel(
+    @Param('id') id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @Body() dto: SetChannelDto,
+  ): DeviceView {
+    return this.devices.setChannel(id, index, dto);
+  }
+
+  @Post(':id/channels/:index/reset')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A csatorna energiaszámlálóinak nullázása' })
+  resetChannelEnergy(
+    @Param('id') id: string,
+    @Param('index', ParseIntPipe) index: number,
+  ): DeviceView {
+    return this.devices.resetChannelEnergy(id, index);
   }
 
   @Get(':id/messages')

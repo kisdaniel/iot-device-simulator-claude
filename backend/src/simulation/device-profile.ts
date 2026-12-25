@@ -1,6 +1,8 @@
 import type {
   Device,
   DeviceType,
+  EnergyChannelState,
+  SetChannelRequest,
   MeterState,
   SwitchState,
   TemperatureState,
@@ -22,6 +24,9 @@ export type MeterPatch = Partial<
     | 'energyTotalWh'
   >
 >;
+
+/** Az energiamérő-csatorna állítható mezői. */
+export type ChannelPatch = SetChannelRequest;
 
 /** A hőmérő állítható mezői. */
 export type SensorPatch = Partial<Pick<TemperatureState, 'tC' | 'error'>>;
@@ -49,6 +54,11 @@ export interface ProfileContext {
   saveConfig(): void;
   /** Nullázza a kapcsoló energiaszámlálóját; a nullázás előtti értéket adja (Wh). */
   resetEnergy(index: number): number;
+  /**
+   * Nullázza az energiamérő-csatornák számlálóit (index nélkül mindet);
+   * a változásról az `onChannelChanged` értesít.
+   */
+  resetChannelEnergy(index?: number): void;
   /**
    * Eszközönkénti munkaterület a profil futási adatainak (pl. percenkénti bontás).
    * Nem kerül mentésre; az eszköz újraindításakor kiürül.
@@ -82,6 +92,14 @@ export interface DeviceProfile {
     ctx: ProfileContext,
     index: number,
     before: TemperatureState,
+  ): void;
+  /**
+   * Energiamérő-csatornák változtak (teljesítmény, feszültség, számláló); `before`
+   * a korábbi állapotuk, ugyanabban a sorrendben. Csak elérhető eszközön hívódik.
+   */
+  onChannelsChanged?(
+    ctx: ProfileContext,
+    before: readonly EnergyChannelState[],
   ): void;
   /**
    * Az eszköz végleg törlődik (nem csak lekapcsolódik): a profil eltávolíthatja

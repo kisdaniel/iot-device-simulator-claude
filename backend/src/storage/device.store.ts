@@ -4,6 +4,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, Repository } from 'typeorm';
 import {
   deviceColumns,
+  stateColumn,
   toDevice,
   toSensorEntity,
   toSwitchEntity,
@@ -68,6 +69,12 @@ export class DeviceStore {
 
   /** A kapcsolók és a hőmérők pillanatnyi állapota (kimenet, mérő, hőmérséklet). */
   async saveState(device: Device): Promise<void> {
+    if (device.channels) {
+      await this.devices.update(
+        { id: device.id },
+        { state: stateColumn(device) },
+      );
+    }
     await this.switches.save(
       device.switches.map((s) => toSwitchEntity(device.id, s)),
     );
