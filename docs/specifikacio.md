@@ -14,12 +14,13 @@ A felhasználó egy webes felületen veszi fel az eszközöket, kapcsolja a rel�
 - Shelly 1PM és Shelly 2PM szimulációja Gen2 (Plus), Gen3 és Gen4 változatban, opcionális Add-onnal: kapcsoló, fogyasztásmérés, az Add-onon hőmérés.
 - Shelly 3EM-63T Gen3 háromfázisú energiamérő szimulációja (triphase vagy monophase profil), fázisonként előjeles teljesítménnyel és külön vételezett, illetve visszatáplált energiával.
 - Tasmota eszköz szimulációja: kapcsoló, fogyasztásmérés, DS18B20 hőmérők, eszközönként bekapcsolható Tasmota discovery.
+- Fronius GEN24 inverter (Symo háromfázisú, Primo egyfázisú) szimulációja opcionális akkumulátorral és Smart Meterrel; ez nem MQTT-n, hanem a Fronius Solar API-n (HTTP, JSON) érhető el, a szimulátor saját portján.
 - Webes kezelőfelület az eszközök felvételéhez és vezérléséhez.
 
 **Nem része a hatókörnek**
 
 - Shelly Gen1 eszközök (eltérő MQTT-protokoll).
-- Az eszközök HTTP API-ja, webes felülete, WebSocket- és Bluetooth-csatornája, a Gen4 Matter- és Zigbee-felülete.
+- Az eszközök HTTP API-ja (a Fronius Solar API kivételével), webes felülete, WebSocket- és Bluetooth-csatornája, a Gen4 Matter- és Zigbee-felülete.
 - A 2PM redőny (cover) üzemmódja, bemenetek (input), szkriptek, ütemezések, OTA-frissítés.
 - Az Add-on hőmérőn kívüli perifériái (páratartalom, analóg és digitális bemenet).
 - Tasmota szabályok (rules), időzítők és a kapcsolón, fogyasztásmérőn, DS18B20 hőmérőn kívüli szenzorok.
@@ -35,6 +36,7 @@ A Shelly 1PM és 2PM három generációja (Gen2, Gen3, Gen4) és a Tasmota vehet
 | Shelly 2PM | Gen2 (Plus), Gen3, Gen4 | 2 db (`switch:0`, `switch:1`) | kapcsolónként külön | Add-onnal | Azonosító: `shellyplus2pm-<mac>`, `shelly2pmg3-<mac>`, `shelly2pmg4-<mac>`; csak kapcsoló (switch) profil |
 | Shelly 3EM-63T Gen3 | csak Gen3 | – | 3 csatorna (A, B, C fázis), előjeles | – | Azonosító: `shelly3em63g3-<mac>`; triphase profilban `em:0` és `emdata:0`, monophase profilban `em1:0–2` és `em1data:0–2`; Add-on nem köthető rá. A 3EM-63W ugyanez az elektronika |
 | Shelly Add-on | a gazdaeszközé | – | – | 1–5 db DS18B20 (`temperature:100`–`104`) | Bármelyik fenti Shelly eszközön bekapcsolható opció |
+| Fronius GEN24 (+ Smart Meter) | – | – | Smart Meter: fázisonként előjeles (1 vagy 3 fázis) | – | Solar API: `/api/fronius/<azonosító>/solar_api/v1/…`; inverter: napelem, akku (+ kisütés, − töltés), töltöttség, fázisfeszültségek |
 | Tasmota | – | 1–8 db (`POWER`, ill. `POWER1`…`POWERn`) | eszközszinten egy `ENERGY` blokk | 0–8 db DS18B20 | A topic szabadon megadható; a discovery eszközönként bekapcsolható |
 
 Az Add-on hőmérőinek számozása a valós eszközt követi: [legfeljebb 5 DS18B20 köthető rá](https://www.shelly.com/de/products/shelly-plus-add-on), az első szonda a 100-as komponensazonosítót kapja, a következő a 101-est ([TapHome leírás](https://taphome.com/en/compatibility/shelly-sensor-add-on/)).
@@ -94,6 +96,16 @@ A követelmények azonosítója a technikai specifikációban és a tesztekben h
 | F-37 | A vételezett és a visszatáplált energia külön számlálón, a teljesítmény előjele szerint, időarányosan nő; mindkettő kézzel beállítható és nullázható (felületről és `EMData.ResetCounters` / `EM1Data.ResetCounters` RPC-vel). | K |
 | F-38 | Változáskor az eszköz `NotifyStatus` értesítést és `status/em:0` (ill. `status/em1:N`) állapotüzenetet küld; a számlálók (`emdata:0`, ill. `em1data:N`) percenként jelentődnek. Az értékek lekérdezhetők `EM.GetStatus`, `EMData.GetStatus`, `EM1.GetStatus`, `EM1Data.GetStatus` és `Shelly.GetStatus` RPC-vel. | K |
 | F-39 | A felület a 3EM-63 részletező oldalán fázisonként táblázatban mutatja és szerkeszti az értékeket (előjelváltó gombbal), összesítő sorral; az eszközlista kártyáján fázisonkénti és összteljesítmény látszik. | K |
+
+### Fronius GEN24 inverter és Smart Meter (HTTP)
+
+| Az. | Követelmény | Prio |
+| --- | --- | --- |
+| F-44 | Fronius GEN24 inverter vehető fel: azonosító (útvonal-előtag, kisbetű, szám, kötőjel; alapból `gen24-<6 hex jegy>`), fázisszám (Symo: 3, Primo: 1), van-e akkumulátor és Smart Meter, valamint az inverter és a mérő Solar API-beli azonosítója (alap: 1 és 0, nem egyezhetnek). Az azonosító felvétel után nem változik, a többi beállítás igen. | K |
+| F-45 | Az eszköz a Fronius Solar API v1-et szolgálja ki a szimulátor portján, eszközönként külön előtaggal: `http://<szimulátor>:3000/api/fronius/<azonosító>/solar_api/v1/…`; a valós inverter címe helyett ezt az előtagot kell megadni (pl. az energiamonitor `host` beállításában). Végpontok: `GetPowerFlowRealtimeData.fcgi`, `GetMeterRealtimeData.cgi` (`Scope=System` és `Scope=Device&DeviceId=N`), `GetInverterRealtimeData.cgi` (`CommonInverterData`, háromfázisúnál `3PInverterData`), valamint `/solar_api/GetAPIVersion.cgi`. A paraméternevek kis- és nagybetűtől függetlenek. | K |
+| F-46 | A válaszok mezőkészlete és szerkezete a valós Symo GEN24 és Smart Meter TS 65A-3 válaszait követi (`Body.Data`, `Head.RequestArguments`, `Head.Status`, `Head.Timestamp`); hibás vagy hiányzó paraméterre `Head.Status.Code = 255`, ismeretlen végpontra és eszközre HTTP 404, lekapcsolt eszközre HTTP 503. Az eszköz a brokerkapcsolattól függetlenül elérhető. | K |
+| F-47 | Az inverteren megadható a napelemes termelés (W), az akkuteljesítmény (W; + kisütés, − töltés), a töltöttség (%), a fázisfeszültségek és a leadott energia számlálója (E_Total). Az AC teljesítmény a napelem és az akku összege (veszteség nélkül); a számláló csak termeléskor nő. A Smart Meter fázisai a 3EM-63 csatornáihoz hasonlóan állíthatók (előjeles teljesítmény, feszültség, cos φ, vételezett és visszatáplált energia). | K |
+| F-48 | A felület a Fronius részletező oldalán mutatja a számolt AC-, hálózati és fogyasztási teljesítményt; a Solar API végpontjait a topicok helyén listázza, és a kiszolgált kéréseket a válasszal együtt az üzenetnaplóba írja. | K |
 
 ### Hőmérő (Shelly Add-on és Tasmota DS18B20)
 
@@ -156,7 +168,7 @@ A felület egyoldalas Angular alkalmazás Bootstrap stílussal, öt képernyőve
 | Képernyő | Tartalom | Műveletek |
 | --- | --- | --- |
 | Eszközlista (kezdőlap) | Eszközönként egy kártya: név, típus, azonosító, kapcsolati állapot, kapcsolók, aktuális teljesítmény, hőmérsékletek. Fejlécben a broker állapota. | Kapcsoló átbillentése közvetlenül a kártyán; új eszköz; szűrés típusra és névre. |
-| Eszköz részletei | Kapcsolónként egy blokk: állapot, terhelés (W), feszültség (V), áramerősség (A), energiaszámláló. Energiamérőnél (3EM-63) fázisonként egy táblázatsor: előjeles teljesítmény, feszültség, cos φ, áram, vételezett és visszatáplált energia. Hőmérőnként egy beviteli mező és csúszka. Az eszköz MQTT topicjai. Üzenetnapló. | Kapcsolás; mért értékek megadása; számláló nullázása; lekapcsolás és visszakapcsolás; szerkesztés; törlés (megerősítéssel). |
+| Eszköz részletei | Kapcsolónként egy blokk: állapot, terhelés (W), feszültség (V), áramerősség (A), energiaszámláló. Energiamérőnél (3EM-63, Fronius Smart Meter) fázisonként egy táblázatsor: előjeles teljesítmény, feszültség, cos φ, áram, vételezett és visszatáplált energia. Froniusnál inverterblokk (napelem, akku, töltöttség, feszültségek, számolt AC-, hálózati és fogyasztási teljesítmény), és a topicok helyén a Solar API végpontjai. Hőmérőnként egy beviteli mező és csúszka. Az eszköz MQTT topicjai. Üzenetnapló. | Kapcsolás; mért értékek megadása; számláló nullázása; lekapcsolás és visszakapcsolás; szerkesztés; törlés (megerősítéssel). |
 | Csoportok | A kapcsolócsoportok listája: megnevezés, MQTT-csoportnév, a tagok száma és felsorolása (eszköz és kimenet). Alul középen az „Új csoport” gomb. A csoport űrlapján a megnevezés, az MQTT-csoportnév (üresen a képzett név előnézetével) és a tagok listája. | Új csoport; szerkesztés; törlés (megerősítéssel); kapcsoló hozzáadása legördülő listából és eltávolítása. |
 | Home Assistant | A felvett eszközök listája jelölőnégyzetekkel. Két fül: a generált Home Assistant konfiguráció és a `docker-compose.yml` előnézete, mindkettőn a mentés helyével. A compose fülön a beállítások: Mosquitto (igen/nem), jelszavas védelem felhasználónévvel és jelszóval, külső broker címe, ha nincs Mosquitto, valamint Node-RED (igen/nem) és a szimulátor (igen/nem, a kép nevével és a kezdő eszközlistával). Darabszámok és figyelmeztetések. | Eszközök kiválasztása; discoveryvel felvett Tasmota eszközök bevonása; a compose beállításai; másolás; letöltés. |
 | Beállítások | Broker kapcsolati adatai, kapcsolati állapot és az utolsó hibaüzenet. | Mentés; kapcsolat tesztelése; konfiguráció exportálása és importálása JSON fájlból, előnézettel. |
@@ -183,5 +195,6 @@ Az alábbi döntéseket feltételezésként hoztam meg; bármelyik módosíthat�
 - [ ] **Egy broker.** Minden eszköz ugyanazon a közös brokerkapcsolaton közlekedik. Kell-e eszközönként eltérő broker?
 - [ ] **Automatikus értékgenerálás.** Az értékeket csak kézzel lehet megadni. Kell-e később időbeli forgatókönyv (pl. ingadozó fogyasztás, lassan változó hőmérséklet)?
 - [ ] **Csoportok MQTT-n és exportban.** A csoportok egyelőre csak a szimulátorban élnek: MQTT-topicjuk még nincs (az MQTT-csoportnév ennek az előkészítése), és a JSON export sem tartalmazza őket. Mindkettő egy következő lépés.
+- [ ] **Fronius részletek.** A Smart Meter meddő energiája (`EnergyReactive_*`) nem szimulált (0), az inverter veszteségmentes, a `3PInverterData` az AC teljesítményt egyenlően osztja a fázisokra, a `CommonInverterData` csak a fő mezőket adja, a `GetPowerFlowRealtimeData` a `E_Day` és `E_Year` mezőt `null`-lal. A Home Assistant Fronius integrációja csak címet fogad, útvonal-előtagot nem, ezért a szimulált Fronius oda nem köthető be.
 - [ ] **3EM-63 `app` mezője.** A Shelly 3EM-63 Gen3 modellkódja (`S3EM-003CXCEU63`) és azonosítómintája (`shelly3em63g3-<mac>`) gyártói forrásból származik, a `Shelly.GetDeviceInfo` `app` mezője (`S3EM63G3`) a névmintából következtetett; valós eszközzel ellenőrizendő.
 - [ ] **Gen3 és Gen4 azonosítók.** A 2PM Gen3 és az 1PM Gen4 azonosítója és modellkódja a többi eszköz névmintájából következtetett; valós eszközzel vagy a gyártói adatlappal ellenőrizendő.
