@@ -71,7 +71,7 @@ iot-szimulator/
 Egy eszköz konfigurációból (mit szimulálunk) és állapotból (mit mutat éppen) áll; mindkettő a `shared` csomagban definiált típus, és az SQLite adatbázisban tárolódik.
 
 ```ts
-type DeviceType = 'shelly-1pm' | 'shelly-2pm' | 'tasmota';
+type DeviceType = 'shelly-1pm' | 'shelly-2pm' | 'shelly-3em-63' | 'tasmota';
 type ShellyGeneration = 2 | 3 | 4;
 
 interface Device {
@@ -83,6 +83,7 @@ interface Device {
   tasmota?: TasmotaConfig;
   switches: SwitchState[];    // 1PM: 1, 2PM: 2, Tasmota: relayCount
   sensors: TemperatureState[]; // Shelly Add-on, ill. Tasmota DS18B20
+  channels?: EnergyChannelState[]; // energiamérő-csatornák: Shelly 3EM-63 A, B, C
 }
 
 interface ShellyConfig {
@@ -93,6 +94,7 @@ interface ShellyConfig {
   statusNtf: boolean;         // status/<komponens> üzenetek
   enableControl: boolean;     // command/<komponens> vezérlés
   addon: { enabled: boolean; sensorCount: number }; // 0..5
+  emProfile?: 'triphase' | 'monophase'; // csak 3EM-63, alap: triphase
 }
 
 interface TasmotaConfig {
@@ -128,6 +130,18 @@ interface MeterState {
   energyUpdatedAt: string;    // ISO idő, az utolsó integrálás ideje
 }
 
+interface EnergyChannelState {
+  index: number;              // 0..2 = A, B, C fázis (monophase: 1–3. csatorna)
+  power: number;              // W, előjeles: + vételezés, − visszatáplálás; ±20 000
+  voltage: number;            // V, alap: 230
+  powerFactor: number;        // 0..1, alap: 1 (jelentéskor visszatáplálásnál negatív)
+  frequency: number;          // Hz, alap: 50
+  currentOverride: number | null; // A; null = |P| / (U · cos φ)
+  energyImportWh: number;     // vételezett energia
+  energyExportWh: number;     // visszatáplált energia
+  energyUpdatedAt: string;    // ISO idő, az utolsó integrálás ideje
+}
+
 interface TemperatureState {
   index: number;              // 0-tól; Shelly: komponensazonosító = 100 + index
   address: string;            // DS18B20 cím, felvételkor generált (Tasmota Id mező)
@@ -141,7 +155,7 @@ interface TemperatureState {
 | Tábla | Oszlopok |
 | --- | --- |
 | `settings` | `key`, `value` (JSON): brokerbeállítás |
-| `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `created_at`, `updated_at` |
+| `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `state` (JSON, típusfüggő futási állapot, pl. `{ channels }`; NULL, ha nincs), `created_at`, `updated_at` |
 | `switches` | `device_id`, `idx`, `output`, `source`, valamint a `MeterState` mezői (mérő nélkül NULL) |
 | `temperature_sensors` | `device_id`, `idx`, `address`, `tc`, `error` |
 | `switch_groups` | `id`, `name`, `mqtt_name` (egyedi, `COLLATE NOCASE` indexszel), `created_at`, `updated_at` |
@@ -278,10 +292,29 @@ Futó időzítő alatt a kapcsoló állapotában (`status/switch:<n>`, `Switch.G
 | 2PM | Gen2 (Plus) | `shellyplus2pm-<mac>` | `SNSW-102P16EU` | 2 | `switch:0`, `switch:1` |
 | 2PM | Gen3 | `shelly2pmg3-<mac>` | `S3SW-002P16EU` | 3 | `switch:0`, `switch:1` |
 | 2PM | Gen4 | `shelly2pmg4-<mac>` | `S4SW-002P16EU` | 4 | `switch:0`, `switch:1` |
+| 3EM-63T | Gen3 | `shelly3em63g3-<mac>` | `S3EM-003CXCEU63` | 3 | triphase: `em:0`, `emdata:0`; monophase: `em1:0–2`, `em1data:0–2` |
 
 A `<mac>` 12 kisbetűs hexadecimális jegy. Az Add-on bármelyik soron bekapcsolható, és a `temperature:100` … `temperature:104` komponenseket adja hozzá. A három generációt egyetlen Shelly-profil szolgálja ki: a topicok, az RPC és az üzenetek azonosak, a generáció csak ezt a táblázatot és a `Shelly.GetDeviceInfo` válaszát paraméterezi.
 
 Az 1PM Gen3 ([adatlap](https://media.hornbach.de/hb/datasheet/as.186822963.pdf)) és a 2PM Gen4 ([termékoldal](https://asia.shelly.com/products/shelly-2pm-gen4)) azonosítója és modellkódja gyártói forrásból származik. A 2PM Gen3 és az 1PM Gen4 sora, valamint a Plus modellkódok a névmintából következtetettek, ellenőrizendők.
+
+### Shelly 3EM-63T Gen3
+
+Ugyanaz a Shelly-profil szolgálja ki, ugyanazokkal a topicokkal (`online`, `rpc`, `events/rpc`, `status/<komponens>`, `command`), kapcsoló helyett mérőkomponensekkel. Az állapot a `channels` tömbben él; a profil a valós eszköz mezőneveivel jelenti:
+
+| Komponens | Profil | Mezők |
+| --- | --- | --- |
+| `em:0` | triphase | `a_`/`b_`/`c_` előtaggal `current`, `voltage`, `act_power` (előjeles), `aprt_power`, `pf` (visszatáplálásnál negatív), `freq`; `n_current: null`, `total_current`, `total_act_power`, `total_aprt_power`, `user_calibrated_phase: []` |
+| `emdata:0` | triphase | `a_total_act_energy`, `a_total_act_ret_energy` (és b_, c_), `total_act`, `total_act_ret` (Wh) |
+| `em1:N` | monophase | `current`, `voltage`, `act_power`, `aprt_power`, `pf`, `freq`, `calibration: "factory"` |
+| `em1data:N` | monophase | `total_act_energy`, `total_act_ret_energy` (Wh) |
+
+- **Értesítés.** A felületen állított érték változásakor `NotifyStatus` megy a megváltozott mezőkkel (`rpcNtf`), és a teljes komponens a `status/em:0`, ill. `status/em1:N` topicra (`statusNtf`). A valós eszköz küszöbönként jelent; a szimulátor minden kézi változást jelent. A számlálókomponensek percenként kerülnek a `NotifyStatus`-ba és a `status/emdata:0` (`em1data:N`) topicra; indításkor és `status_update` parancsra minden komponens kimegy.
+- **RPC.** `EM.GetStatus`, `EM.GetConfig`, `EMData.GetStatus`, `EMData.ResetCounters` (triphase), `EM1.GetStatus`, `EM1.GetConfig`, `EM1Data.GetStatus`, `EM1Data.ResetCounters` (monophase), valamint `Shelly.GetStatus` és `Shelly.GetDeviceInfo`. A másik profil metódusaira és a `Switch.*` hívásokra a valós eszközhöz hasonlóan 404, ill. -105 a válasz.
+- **Profilváltás.** A `shelly.emProfile` változása újraindítja az eszközt (más komponensek jelennek meg), a csatornák állapota megmarad.
+- **Mérési modell.** I = |P| / (U · cos φ), vagy a megadott `currentOverride`; S = U · I. A számláló eseményvezérelten integrál: pozitív P a vételezett, negatív a visszatáplált számlálót növeli. A Shelly fázisonkénti modellje szerint a `total_act` a fázisszámlálók összege, nem a három fázis összegzett (szaldós) teljesítményéből számolt érték.
+
+Forrás: [Shelly 3EM Gen3 API](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/Shelly3EMG3) (profilok és komponensek), [EM](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/EM), [EMData](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/EMData), [EM1](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/EM1), [EM1Data](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/EM1Data); modellkód és SSID: [termékoldal](https://www.shelly.com/products/shelly-3em-63t-gen3).
 
 ## Tasmota MQTT-viselkedés
 
@@ -422,6 +455,8 @@ Minden végpont az `/api` előtag alatt van, JSON-t fogad és ad vissza; a módo
 | PUT | `/api/devices/:id/switches/:index/meter` | `{ loadPower?, voltage?, currentOverride?, powerFactor?, frequency?, energyTotalWh? }` | Mért értékek; csak a megadott mezők változnak |
 | POST | `/api/devices/:id/switches/:index/meter/reset` | – | Energiaszámláló nullázása |
 | PUT | `/api/devices/:id/sensors/:index` | `{ tC: number or null, error? }` | Hőmérő értéke |
+| PUT | `/api/devices/:id/channels/:index` | `{ power?, voltage?, powerFactor?, frequency?, currentOverride?, energyImportWh?, energyExportWh? }` | Energiamérő-csatorna (3EM-63 fázis) értékei; csak a megadott mezők változnak |
+| POST | `/api/devices/:id/channels/:index/reset` | – | A csatorna mindkét energiaszámlálójának nullázása |
 | GET | `/api/devices/:id/messages` | – | Az utolsó 200 MQTT-üzenet |
 | GET | `/api/events` | – | SSE eseményfolyam |
 | GET | `/api/homeassistant/config` | – | Home Assistant MQTT-konfiguráció és a hozzá tartozó compose: `{ yaml, compose, deviceCount, entityCount, warnings }`; szűrés: `?ids=a,b`, `?includeDiscovered=true` |
@@ -450,7 +485,7 @@ A tagságnak csak az eszközre van idegen kulcsa, a `switches` táblára nincs, 
 
 A `GET /api/broker` válaszában a `managedByEnv` mező jelzi, ha a beállítás környezeti változóból jön; ilyenkor a `PUT /api/broker` 409-et ad.
 
-**Validáció.** `loadPower` 0–10 000 W, `voltage` 0–300 V, `powerFactor` 0–1, `frequency` 45–65 Hz, `tC` −55…125, `relayCount` 1–8, `sensorCount` 0–5 (Shelly Add-on), ill. 0–8 (Tasmota), `telePeriod` 10–3600. A topicokban tilos a `#`, `+` és a szóköz. Hibás törzsre 400 megy vissza mezőszintű hibalistával, ismeretlen eszközre 404.
+**Validáció.** Csatorna `power` −20 000…20 000 W; a 3EM-63 csak Gen3-ként vehető fel, Add-onnal 400; `emProfile` csak 3EM-63-nál adható meg. `loadPower` 0–10 000 W, `voltage` 0–300 V, `powerFactor` 0–1, `frequency` 45–65 Hz, `tC` −55…125, `relayCount` 1–8, `sensorCount` 0–5 (Shelly Add-on), ill. 0–8 (Tasmota), `telePeriod` 10–3600. A topicokban tilos a `#`, `+` és a szóköz. Hibás törzsre 400 megy vissza mezőszintű hibalistával, ismeretlen eszközre 404.
 
 **SSE események.** A frontend induláskor egyszer lekéri a listát, utána az eseményekből frissít.
 
@@ -523,6 +558,7 @@ interface ProfileContext {
 | `DeviceListComponent`, `DeviceCardComponent` | Kártyás rács (`row-cols-1 row-cols-md-2 row-cols-xl-3`), kapcsolók `form-switch` elemmel |
 | `DeviceDetailComponent` | Kapcsoló-, mérő- és hőmérőblokkok, topiclista, üzenetnapló |
 | `DeviceFormComponent` | Reactive Forms, típusfüggő mezők, topic-előnézet |
+| `ChannelEditor` | Energiamérő (3EM-63) csatornái táblázatban: előjeles teljesítmény előjelváltó gombbal, feszültség, cos φ, számolt áram, a két számláló böngészőben léptetve, összesítő sor, számlálók beállítása és nullázása |
 | `SwitchControl`, `MeterControl`, `TemperatureControl` | Újrahasználható vezérlők a listán és a részletezőn |
 | `BrokerSettingsComponent` | Brokerűrlap és kapcsolatteszt |
 | `ConfigTransfer` | A Beállítások oldalon: export (állapottal vagy anélkül), import fájlválasztással, móddal (összefésülés vagy csere), előnézettel és mezőszintű hibalistával |
@@ -691,6 +727,7 @@ A generátor (`buildHomeAssistantConfig`) `configuration.yaml`-ba másolható `m
 
 | Eszköz | Kapcsoló (`switch`) | Szenzorok (`sensor`) | Elérhetőség |
 | --- | --- | --- | --- |
+| Shelly 3EM-63 | – | Fázisonként (monophase: csatornánként) `act_power` (W), `voltage` (V), `current` (A), vételezett és visszatáplált energia (Wh, `total_increasing`); triphase profilban az összteljesítmény és a két összesített számláló is. Forrás: `status/em:0`, `status/emdata:0`, ill. `status/em1:N`, `status/em1data:N` | `<prefix>/online` |
 | Shelly | Parancs: `<prefix>/command/switch:N` (`on`/`off`), ha az `enableControl` be van kapcsolva, különben `<deviceId>/rpc` `Switch.Set` JSON-nal. Állapot: `<prefix>/status/switch:N` → `output`; ha csak `rpcNtf` él, az `events/rpc` `NotifyStatus` üzenetéből, védett sablonnal. Ha egyik értesítés sincs: `optimistic`, figyelmeztetéssel. | `apower` (W), `voltage` (V), `current` (A), `aenergy.total` (Wh, `total_increasing`); Add-on: `temperature:<id>` → `tC` (°C) | `<prefix>/online`: `true`/`false` |
 | Tasmota | `cmnd/<t>/POWERn` és `stat/<t>/POWERn`, `ON`/`OFF` | `tele/<t>/SENSOR`: `ENERGY.Power`, `Voltage`, `Current`, `Total` és `Today` (kWh); `DS18B20-n.Temperature` (°C) | `tele/<t>/LWT`: `Online`/`Offline` |
 
@@ -812,7 +849,7 @@ A protokolltesztekhez szükséges referenciaforgalmat egy valódi Plus 1PM, egy 
 4. **Mérési modell.** Fogyasztásmérés Shelly eszközön, percenkénti `aenergy`, mérővezérlő a felületen.
 5. **Add-on.** `temperature:<id>` komponensek, `Temperature.GetStatus`, hőmérővezérlő.
 6. **Tasmota.** `POWER`, `STATE`, `SENSOR`, `STATUS`, `TelePeriod`, több relé, DS18B20 hőmérők, discovery.
-7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok.
+7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok, Shelly 3EM-63T Gen3 energiamérő.
 8. **Lezárás.** Protokolltesztek valós forgalom alapján, végponti próba, README.
 
 ## Verziókezelés és commit-szabályok

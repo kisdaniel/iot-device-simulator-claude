@@ -12,6 +12,7 @@ A felhasználó egy webes felületen veszi fel az eszközöket, kapcsolja a rel�
 
 - Csatlakozás egy meglévő MQTT brokerhez egyetlen közös kapcsolaton (a szimulátor nem tartalmaz brokert).
 - Shelly 1PM és Shelly 2PM szimulációja Gen2 (Plus), Gen3 és Gen4 változatban, opcionális Add-onnal: kapcsoló, fogyasztásmérés, az Add-onon hőmérés.
+- Shelly 3EM-63T Gen3 háromfázisú energiamérő szimulációja (triphase vagy monophase profil), fázisonként előjeles teljesítménnyel és külön vételezett, illetve visszatáplált energiával.
 - Tasmota eszköz szimulációja: kapcsoló, fogyasztásmérés, DS18B20 hőmérők, eszközönként bekapcsolható Tasmota discovery.
 - Webes kezelőfelület az eszközök felvételéhez és vezérléséhez.
 
@@ -32,6 +33,7 @@ A Shelly 1PM és 2PM három generációja (Gen2, Gen3, Gen4) és a Tasmota vehet
 | --- | --- | --- | --- | --- | --- |
 | Shelly 1PM | Gen2 (Plus), Gen3, Gen4 | 1 db (`switch:0`) | kapcsolónként | Add-onnal | Azonosító: `shellyplus1pm-<mac>`, `shelly1pmg3-<mac>`, `shelly1pmg4-<mac>` |
 | Shelly 2PM | Gen2 (Plus), Gen3, Gen4 | 2 db (`switch:0`, `switch:1`) | kapcsolónként külön | Add-onnal | Azonosító: `shellyplus2pm-<mac>`, `shelly2pmg3-<mac>`, `shelly2pmg4-<mac>`; csak kapcsoló (switch) profil |
+| Shelly 3EM-63T Gen3 | csak Gen3 | – | 3 csatorna (A, B, C fázis), előjeles | – | Azonosító: `shelly3em63g3-<mac>`; triphase profilban `em:0` és `emdata:0`, monophase profilban `em1:0–2` és `em1data:0–2`; Add-on nem köthető rá. A 3EM-63W ugyanez az elektronika |
 | Shelly Add-on | a gazdaeszközé | – | – | 1–5 db DS18B20 (`temperature:100`–`104`) | Bármelyik fenti Shelly eszközön bekapcsolható opció |
 | Tasmota | – | 1–8 db (`POWER`, ill. `POWER1`…`POWERn`) | eszközszinten egy `ENERGY` blokk | 0–8 db DS18B20 | A topic szabadon megadható; a discovery eszközönként bekapcsolható |
 
@@ -82,6 +84,16 @@ A követelmények azonosítója a technikai specifikációban és a tesztekben h
 | F-32 | Az energiaszámláló a jelentett teljesítményből időarányosan növekszik (Shelly: Wh, Tasmota: kWh). | K |
 | F-33 | Az energiaszámláló kézzel beállítható és nullázható. | K |
 | F-34 | A mért értékek változáskor azonnal, ezen felül az eszközre jellemző időközönként is elküldésre kerülnek (Shelly: percenként, Tasmota: `TelePeriod`). | K |
+
+### Háromfázisú energiamérő (Shelly 3EM-63T Gen3)
+
+| Az. | Követelmény | Prio |
+| --- | --- | --- |
+| F-35 | Shelly 3EM-63T Gen3 vehető fel (csak Gen3); felvételkor és szerkesztéskor választható a mérőprofil: háromfázisú (`triphase`, alapértelmezett) vagy három független egyfázisú csatorna (`monophase`). A profil váltásakor az eszköz újraindul, ahogy a valós eszköz is. Kapcsolója és Add-on csatlakozója nincs. | K |
+| F-36 | Fázisonként (csatornánként) megadható az előjeles hatásos teljesítmény (W; + vételezés, − visszatáplálás, ±20 000 W), a feszültség (V), a teljesítménytényező (0–1) és a frekvencia; az áramerősség és a látszólagos teljesítmény ezekből számolódik, az áram kézzel felülírható. Visszatáplálásnál a jelentett teljesítménytényező negatív. | K |
+| F-37 | A vételezett és a visszatáplált energia külön számlálón, a teljesítmény előjele szerint, időarányosan nő; mindkettő kézzel beállítható és nullázható (felületről és `EMData.ResetCounters` / `EM1Data.ResetCounters` RPC-vel). | K |
+| F-38 | Változáskor az eszköz `NotifyStatus` értesítést és `status/em:0` (ill. `status/em1:N`) állapotüzenetet küld; a számlálók (`emdata:0`, ill. `em1data:N`) percenként jelentődnek. Az értékek lekérdezhetők `EM.GetStatus`, `EMData.GetStatus`, `EM1.GetStatus`, `EM1Data.GetStatus` és `Shelly.GetStatus` RPC-vel. | K |
+| F-39 | A felület a 3EM-63 részletező oldalán fázisonként táblázatban mutatja és szerkeszti az értékeket (előjelváltó gombbal), összesítő sorral; az eszközlista kártyáján fázisonkénti és összteljesítmény látszik. | K |
 
 ### Hőmérő (Shelly Add-on és Tasmota DS18B20)
 
@@ -144,7 +156,7 @@ A felület egyoldalas Angular alkalmazás Bootstrap stílussal, öt képernyőve
 | Képernyő | Tartalom | Műveletek |
 | --- | --- | --- |
 | Eszközlista (kezdőlap) | Eszközönként egy kártya: név, típus, azonosító, kapcsolati állapot, kapcsolók, aktuális teljesítmény, hőmérsékletek. Fejlécben a broker állapota. | Kapcsoló átbillentése közvetlenül a kártyán; új eszköz; szűrés típusra és névre. |
-| Eszköz részletei | Kapcsolónként egy blokk: állapot, terhelés (W), feszültség (V), áramerősség (A), energiaszámláló. Hőmérőnként egy beviteli mező és csúszka. Az eszköz MQTT topicjai. Üzenetnapló. | Kapcsolás; mért értékek megadása; számláló nullázása; lekapcsolás és visszakapcsolás; szerkesztés; törlés (megerősítéssel). |
+| Eszköz részletei | Kapcsolónként egy blokk: állapot, terhelés (W), feszültség (V), áramerősség (A), energiaszámláló. Energiamérőnél (3EM-63) fázisonként egy táblázatsor: előjeles teljesítmény, feszültség, cos φ, áram, vételezett és visszatáplált energia. Hőmérőnként egy beviteli mező és csúszka. Az eszköz MQTT topicjai. Üzenetnapló. | Kapcsolás; mért értékek megadása; számláló nullázása; lekapcsolás és visszakapcsolás; szerkesztés; törlés (megerősítéssel). |
 | Csoportok | A kapcsolócsoportok listája: megnevezés, MQTT-csoportnév, a tagok száma és felsorolása (eszköz és kimenet). Alul középen az „Új csoport” gomb. A csoport űrlapján a megnevezés, az MQTT-csoportnév (üresen a képzett név előnézetével) és a tagok listája. | Új csoport; szerkesztés; törlés (megerősítéssel); kapcsoló hozzáadása legördülő listából és eltávolítása. |
 | Home Assistant | A felvett eszközök listája jelölőnégyzetekkel. Két fül: a generált Home Assistant konfiguráció és a `docker-compose.yml` előnézete, mindkettőn a mentés helyével. A compose fülön a beállítások: Mosquitto (igen/nem), jelszavas védelem felhasználónévvel és jelszóval, külső broker címe, ha nincs Mosquitto, valamint Node-RED (igen/nem) és a szimulátor (igen/nem, a kép nevével és a kezdő eszközlistával). Darabszámok és figyelmeztetések. | Eszközök kiválasztása; discoveryvel felvett Tasmota eszközök bevonása; a compose beállításai; másolás; letöltés. |
 | Beállítások | Broker kapcsolati adatai, kapcsolati állapot és az utolsó hibaüzenet. | Mentés; kapcsolat tesztelése; konfiguráció exportálása és importálása JSON fájlból, előnézettel. |
@@ -171,4 +183,5 @@ Az alábbi döntéseket feltételezésként hoztam meg; bármelyik módosíthat�
 - [ ] **Egy broker.** Minden eszköz ugyanazon a közös brokerkapcsolaton közlekedik. Kell-e eszközönként eltérő broker?
 - [ ] **Automatikus értékgenerálás.** Az értékeket csak kézzel lehet megadni. Kell-e később időbeli forgatókönyv (pl. ingadozó fogyasztás, lassan változó hőmérséklet)?
 - [ ] **Csoportok MQTT-n és exportban.** A csoportok egyelőre csak a szimulátorban élnek: MQTT-topicjuk még nincs (az MQTT-csoportnév ennek az előkészítése), és a JSON export sem tartalmazza őket. Mindkettő egy következő lépés.
+- [ ] **3EM-63 `app` mezője.** A Shelly 3EM-63 Gen3 modellkódja (`S3EM-003CXCEU63`) és azonosítómintája (`shelly3em63g3-<mac>`) gyártói forrásból származik, a `Shelly.GetDeviceInfo` `app` mezője (`S3EM63G3`) a névmintából következtetett; valós eszközzel ellenőrizendő.
 - [ ] **Gen3 és Gen4 azonosítók.** A 2PM Gen3 és az 1PM Gen4 azonosítója és modellkódja a többi eszköz névmintájából következtetett; valós eszközzel vagy a gyártói adatlappal ellenőrizendő.
