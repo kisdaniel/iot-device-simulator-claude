@@ -21,6 +21,7 @@
       <option value="shelly-2pm">Shelly 2PM</option>
       <option value="shelly-3em-63">Shelly 3EM-63</option>
       <option value="tasmota">Tasmota</option>
+      <option value="fronius-gen24">Fronius GEN24</option>
     </select>
   }
   <a class="btn btn-primary btn-sm" routerLink="/devices/new">
@@ -103,11 +104,25 @@
                   <span class="small text-secondary">{{ watts(ch.power) }}</span>
                 </li>
               }
+              @if (device.inverter; as inv) {
+                <li class="d-flex align-items-center justify-content-between py-1">
+                  <span><i class="bi bi-sun" aria-hidden="true"></i> Napelem</span>
+                  <span class="small text-secondary">{{ watts(inv.pvPower) }}</span>
+                </li>
+                @if (device.fronius?.hasBattery) {
+                  <li class="d-flex align-items-center justify-content-between py-1">
+                    <span><i class="bi bi-battery-half" aria-hidden="true"></i> Akku</span>
+                    <span class="small text-secondary"
+                      >{{ watts(inv.batteryPower) }} · {{ formatNumber(inv.soc, 1) }} %</span
+                    >
+                  </li>
+                }
+              }
               @if (device.channels?.length) {
                 <li
                   class="d-flex align-items-center justify-content-between py-1 border-top fw-semibold"
                 >
-                  <span>Összesen</span>
+                  <span>{{ device.fronius ? 'Hálózat' : 'Összesen' }}</span>
                   <span class="small">{{ watts(channelTotal(device)) }}</span>
                 </li>
               }

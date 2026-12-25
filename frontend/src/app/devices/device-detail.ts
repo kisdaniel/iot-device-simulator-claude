@@ -15,6 +15,7 @@ import {
   typeLabel,
 } from './device-labels';
 import { ChannelEditor } from './channel-editor';
+import { InverterEditor } from './inverter-editor';
 import { MeterEditor } from './meter-editor';
 import { TemperatureEditor } from './temperature-editor';
 
@@ -22,7 +23,7 @@ const LOG_LIMIT = 200;
 
 @Component({
   selector: 'app-device-detail',
-  imports: [RouterLink, DatePipe, MeterEditor, TemperatureEditor, ChannelEditor],
+  imports: [RouterLink, DatePipe, MeterEditor, TemperatureEditor, ChannelEditor, InverterEditor],
   templateUrl: './device-detail.html',
 })
 export class DeviceDetail {

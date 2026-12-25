@@ -32,6 +32,7 @@ export class ConfigTransfer {
     'shelly-1pm': 'Shelly 1PM',
     'shelly-2pm': 'Shelly 2PM',
     'shelly-3em-63': 'Shelly 3EM-63',
+    'fronius-gen24': 'Fronius GEN24',
     tasmota: 'Tasmota',
   };
 
