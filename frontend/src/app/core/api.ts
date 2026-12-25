@@ -18,6 +18,8 @@ import type {
   UpdateDeviceRequest,
   SetChannelRequest,
   SetInverterRequest,
+  EnergyMonitorConfigResult,
+  EnergyMonitorOptions,
 } from '@iot-sim/shared';
 import { Observable } from 'rxjs';
 
@@ -145,6 +147,15 @@ export class Api {
 
   messages(id: string): Observable<MqttLogEntry[]> {
     return this.http.get<MqttLogEntry[]>(`/api/devices/${id}/messages`);
+  }
+
+  energyMonitorConfig(options: EnergyMonitorOptions): Observable<EnergyMonitorConfigResult> {
+    return this.http.post<EnergyMonitorConfigResult>('/api/energy-monitor/config', options);
+  }
+
+  /** Ugyanez letöltésre, fájlként. */
+  energyMonitorConfigFile(options: EnergyMonitorOptions): Observable<Blob> {
+    return this.http.post('/api/energy-monitor/energy.yaml', options, { responseType: 'blob' });
   }
 
   getBroker(): Observable<BrokerSettingsView> {

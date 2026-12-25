@@ -4,8 +4,9 @@
 <p class="text-secondary mb-4">
   MQTT-konfiguráció a kiválasztott eszközökből: a kapcsolók és a mért értékek entitásként jelennek
   meg a Home Assistantben. Mellé egy <code>docker-compose.yml</code> is készül, amely Home
-  Assistantet indít, és betölti ezt a konfigurációt; Mosquitto broker, Node-RED és maga a szimulátor
-  is kérhető bele.
+  Assistantet indít, és betölti ezt a konfigurációt; Mosquitto broker, Node-RED, maga a szimulátor
+  és az energiamonitor is kérhető bele. Az Energiamonitor fülön a repó energiamonitorához készül
+  konfiguráció ugyanezekből az eszközökből.
 </p>
 
 @if (!store.loaded()) {
@@ -82,6 +83,9 @@
       @if (view() === 'compose' && composeError(); as message) {
         <div class="alert alert-danger" role="alert">{{ message }}</div>
       }
+      @if (view() === 'energy' && energyError(); as message) {
+        <div class="alert alert-danger" role="alert">{{ message }}</div>
+      }
       @if (result(); as r) {
         @if (warnings().length > 0) {
           <div class="alert alert-warning small" role="status" data-testid="warnings">
@@ -117,11 +121,105 @@
                   docker-compose.yml
                 </button>
               </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link"
+                  data-testid="energy-tab"
+                  [class.active]="view() === 'energy'"
+                  [attr.aria-current]="view() === 'energy' ? 'true' : null"
+                  (click)="show('energy')"
+                >
+                  Energiamonitor
+                </button>
+              </li>
             </ul>
           </div>
           <div class="card-body border-bottom" [hidden]="view() !== 'compose'">
             <app-compose-options-form (optionsChange)="composeOptions.set($event)" />
           </div>
+          @if (view() === 'energy') {
+            <div class="card-body border-bottom small" data-testid="energy-options">
+              <div class="row g-2 mb-2">
+                <div class="col-sm-6">
+                  <label for="energyTarget" class="form-label mb-0">Cél</label>
+                  <select
+                    id="energyTarget"
+                    class="form-select form-select-sm"
+                    [value]="energyTarget()"
+                    (change)="setEnergyTarget($event)"
+                  >
+                    <option value="compose">A generált docker-compose-hoz</option>
+                    <option value="standalone">Önálló futtatáshoz (ez a szimulátor)</option>
+                  </select>
+                  <div class="form-text mt-0">
+                    Broker: <code>{{ energyOptions().mqtt.url }}</code>; Fronius:
+                    <code>{{ energyOptions().simulatorUrl }}</code>
+                  </div>
+                </div>
+                <div class="col-sm-6">
+                  <label for="energyGrid" class="form-label mb-0">Hálózati (központi) mérő</label>
+                  <select
+                    id="energyGrid"
+                    class="form-select form-select-sm"
+                    [value]="
+                      energyGrid() === undefined
+                        ? 'auto'
+                        : energyGrid() === null
+                          ? 'none'
+                          : energyGrid()
+                    "
+                    (change)="setEnergyGrid($event)"
+                  >
+                    <option value="auto">Automatikus (Fronius Smart Meter, majd 3EM-63)</option>
+                    @for (c of energyResult()?.gridCandidates ?? []; track c.id) {
+                      <option [value]="c.id">{{ c.name }}</option>
+                    }
+                    <option value="none">Nincs (szigetüzem)</option>
+                  </select>
+                </div>
+              </div>
+              @if (energyResult()?.meters?.length) {
+                <table class="table table-sm align-middle mb-0" data-testid="energy-meters">
+                  <thead>
+                    <tr class="text-secondary">
+                      <th scope="col">Mérő</th>
+                      <th scope="col">Szerep</th>
+                      <th scope="col">Típus</th>
+                      <th scope="col" style="width: 7rem">Fázis</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (meter of energyResult()!.meters; track meter.key) {
+                      <tr>
+                        <td>{{ meter.name }}</td>
+                        <td>{{ roleLabel(meter) }}</td>
+                        <td>
+                          <code>{{ meter.type }}</code>
+                        </td>
+                        <td>
+                          @if (meter.phases === 1) {
+                            <select
+                              class="form-select form-select-sm"
+                              [attr.aria-label]="meter.name + ' fázisa'"
+                              [value]="meter.phase"
+                              (change)="setPhase(meter, $event)"
+                            >
+                              @for (p of phaseIds; track p) {
+                                <option [value]="p">{{ p }}</option>
+                              }
+                            </select>
+                          } @else {
+                            <span class="text-secondary">3 fázis</span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              }
+            </div>
+          }
           <div class="card-body border-bottom d-flex flex-wrap align-items-start gap-2 small">
             <div class="me-auto" data-testid="save-hint">
               @if (view() === 'config') {
@@ -130,6 +228,13 @@
                   Mentsd a <code>docker-compose.yml</code> mellé, ide:
                   <code>{{ configPath }}</code>. Saját Home Assistantben a
                   <code>configuration.yaml</code>-ba is másolható.
+                </div>
+              } @else if (view() === 'energy') {
+                <div>{{ energyResult()?.meters?.length ?? 0 }} mérő.</div>
+                <div>
+                  Mentsd a <code>docker-compose.yml</code> mellé, ide:
+                  <code>{{ energyConfigPath }}</code>; önállóan az energiamonitor
+                  <code>ENERGY_CONFIG</code> változójával add meg.
                 </div>
               } @else {
                 <div>
@@ -162,7 +267,17 @@
               ></i>
               {{ copied() ? 'Másolva' : 'Másolás' }}
             </button>
-            @if (view() === 'compose') {
+            @if (view() === 'energy') {
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                data-testid="download"
+                [disabled]="!canExport()"
+                (click)="downloadEnergy()"
+              >
+                <i class="bi bi-download" aria-hidden="true"></i> Letöltés
+              </button>
+            } @else if (view() === 'compose') {
               <button
                 type="button"
                 class="btn btn-sm btn-primary"

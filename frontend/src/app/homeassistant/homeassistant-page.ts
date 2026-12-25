@@ -1,9 +1,17 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  type BrokerSettingsView,
   type ComposeOptions,
   DEFAULT_COMPOSE_OPTIONS,
   type DeviceView,
+  ENERGY_MONITOR_CONFIG_PATH,
+  ENERGY_MONITOR_DATA_DIR,
+  type EnergyMonitorConfigResult,
+  type EnergyMonitorMeter,
+  type EnergyMonitorOptions,
+  PHASE_IDS,
+  type PhaseId,
   HOMEASSISTANT_CONFIG_PATH,
   HOMEASSISTANT_DATA_DIR,
   type HomeAssistantComposeResult,
@@ -20,8 +28,44 @@ import { ComposeOptionsForm } from './compose-options-form';
 /** Ennyi ms-ot vár a compose előnézete a beállítások utolsó változása után. */
 export const COMPOSE_DEBOUNCE_MS = 300;
 
-/** A két megjelenített fájl: a Home Assistant konfiguráció és a hozzá tartozó compose. */
-export type HomeAssistantView = 'config' | 'compose';
+/** A megjelenített fájlok: a Home Assistant konfiguráció, a compose és az energiamonitoré. */
+export type HomeAssistantView = 'config' | 'compose' | 'energy';
+
+/** Az energiamonitor-konfiguráció célja: a generált compose vagy önálló futtatás. */
+export type EnergyTarget = 'compose' | 'standalone';
+
+/**
+ * Az energiamonitor brokere és a szimulátor címe a cél szerint. A compose-ban a
+ * szolgáltatásnevek (mosquitto, simulator), önállóan a szimulátor saját brokere és címe.
+ */
+export function energyConnection(
+  target: EnergyTarget,
+  compose: ComposeOptions,
+  broker: BrokerSettingsView | null,
+  origin: string,
+): Pick<EnergyMonitorOptions, 'mqtt' | 'simulatorUrl'> {
+  if (target === 'compose') {
+    const mqtt = compose.mosquitto.enabled
+      ? { url: 'mqtt://mosquitto:1883', username: compose.mosquitto.auth?.username ?? null }
+      : {
+          url: `mqtt://${compose.broker?.host ?? 'localhost'}:${compose.broker?.port ?? 1883}`,
+          username: compose.broker?.username ?? null,
+        };
+    return {
+      mqtt,
+      simulatorUrl: compose.simulator.enabled
+        ? 'http://simulator:3000'
+        : 'http://host.docker.internal:3000',
+    };
+  }
+  return {
+    mqtt: {
+      url: `${broker?.tls ? 'mqtts' : 'mqtt'}://${broker?.host ?? 'localhost'}:${broker?.port ?? 1883}`,
+      username: broker?.username ?? null,
+    },
+    simulatorUrl: origin,
+  };
+}
 
 /**
  * Home Assistant MQTT-konfiguráció a felvett eszközökből, és egy docker-compose.yml
@@ -54,20 +98,64 @@ export class HomeAssistantPage {
   protected readonly composeResult = signal<HomeAssistantComposeResult | null>(null);
   protected readonly composeError = signal<string | null>(null);
 
+  /** Az energiamonitor-konfiguráció beállításai és eredménye. */
+  protected readonly energyTarget = signal<EnergyTarget>('compose');
+  /** undefined: automatikus; null: nincs hálózati mérő. */
+  protected readonly energyGrid = signal<string | null | undefined>(undefined);
+  protected readonly energyPhases = signal<Record<string, PhaseId>>({});
+  protected readonly energyResult = signal<EnergyMonitorConfigResult | null>(null);
+  protected readonly energyError = signal<string | null>(null);
+  private readonly broker = signal<BrokerSettingsView | null>(null);
+  protected readonly energyConfigPath = ENERGY_MONITOR_CONFIG_PATH;
+  protected readonly phaseIds = PHASE_IDS;
+
+  protected readonly energyOptions = computed((): EnergyMonitorOptions => {
+    const connection = energyConnection(
+      this.energyTarget(),
+      this.composeOptions() ?? DEFAULT_COMPOSE_OPTIONS,
+      this.broker(),
+      location.origin,
+    );
+    const grid = this.energyGrid();
+    return {
+      ...(this.allSelected() ? {} : { ids: this.selectedIds() }),
+      ...(grid !== undefined ? { gridId: grid } : {}),
+      phases: this.energyPhases(),
+      ...connection,
+    };
+  });
+
   /** Az éppen látható fájl tartalma; ezt másolja a Másolás gomb. */
-  protected readonly content = computed(() =>
-    this.view() === 'compose' ? (this.composeResult()?.compose ?? '') : (this.result()?.yaml ?? ''),
-  );
-  protected readonly canExport = computed(() =>
-    this.view() === 'compose'
-      ? this.composeOptions() !== null && this.composeResult() !== null
-      : (this.result()?.entityCount ?? 0) > 0,
-  );
-  protected readonly warnings = computed(() =>
-    this.view() === 'compose'
-      ? (this.composeResult()?.warnings ?? [])
-      : (this.result()?.warnings ?? []),
-  );
+  protected readonly content = computed(() => {
+    switch (this.view()) {
+      case 'compose':
+        return this.composeResult()?.compose ?? '';
+      case 'energy':
+        return this.energyResult()?.yaml ?? '';
+      default:
+        return this.result()?.yaml ?? '';
+    }
+  });
+  protected readonly canExport = computed(() => {
+    switch (this.view()) {
+      case 'compose':
+        return this.composeOptions() !== null && this.composeResult() !== null;
+      case 'energy':
+        return (this.energyResult()?.meters.length ?? 0) > 0;
+      default:
+        return (this.result()?.entityCount ?? 0) > 0;
+    }
+  });
+  protected readonly warnings = computed(() => {
+    switch (this.view()) {
+      case 'compose':
+        return this.composeResult()?.warnings ?? [];
+      case 'energy':
+        return this.energyResult()?.warnings ?? [];
+      default:
+        return this.result()?.warnings ?? [];
+    }
+  });
 
   /** A compose melletti mappák, ahová az adatok kerülnek. */
   protected readonly dataFolders = computed(() => {
@@ -77,6 +165,7 @@ export class HomeAssistantPage {
       ...(options.mosquitto.enabled ? [MOSQUITTO_DATA_DIR] : []),
       ...(options.nodeRed.enabled ? [NODERED_DATA_DIR] : []),
       ...(options.simulator.enabled ? [SIMULATOR_DATA_DIR] : []),
+      ...(options.energyMonitor?.enabled ? [ENERGY_MONITOR_DATA_DIR] : []),
     ].map((folder) => `${folder}/`);
   });
 
@@ -138,6 +227,55 @@ export class HomeAssistantPage {
       }, COMPOSE_DEBOUNCE_MS);
       onCleanup(() => clearTimeout(timer));
     });
+
+    this.api.getBroker().subscribe({
+      next: (broker) => this.broker.set(broker),
+      error: () => undefined,
+    });
+
+    // Az energiamonitor-konfiguráció a kiválasztás és a beállítások változására,
+    // rövid várakozás után frissül (a compose beállításai is benne vannak).
+    effect((onCleanup) => {
+      if (!this.store.loaded()) return;
+      this.store.devices();
+      const options = this.energyOptions();
+      const timer = setTimeout(() => {
+        this.api.energyMonitorConfig(options).subscribe({
+          next: (result) => {
+            this.energyResult.set(result);
+            this.energyError.set(null);
+          },
+          error: (err) => this.energyError.set(errorMessage(err)),
+        });
+      }, COMPOSE_DEBOUNCE_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
+  protected setEnergyTarget(event: Event): void {
+    this.energyTarget.set((event.target as HTMLSelectElement).value as EnergyTarget);
+  }
+
+  protected setEnergyGrid(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.energyGrid.set(value === 'auto' ? undefined : value === 'none' ? null : value);
+  }
+
+  protected setPhase(meter: EnergyMonitorMeter, event: Event): void {
+    const phase = (event.target as HTMLSelectElement).value as PhaseId;
+    this.energyPhases.update((phases) => ({ ...phases, [meter.key]: phase }));
+  }
+
+  protected roleLabel(meter: EnergyMonitorMeter): string {
+    return { grid: 'hálózat', source: 'forrás', consumer: 'fogyasztó' }[meter.role];
+  }
+
+  /** Az energiamonitor-konfiguráció letöltése fájlként. */
+  protected downloadEnergy(): void {
+    this.api.energyMonitorConfigFile(this.energyOptions()).subscribe({
+      next: (blob) => saveBlob(blob, 'energy.yaml'),
+      error: (err) => this.energyError.set(errorMessage(err)),
+    });
   }
 
   /** A compose letöltése: POST, mert a beállítások jelszót is tartalmazhatnak. */
@@ -145,14 +283,7 @@ export class HomeAssistantPage {
     const options = this.composeOptions();
     if (!options) return;
     this.api.homeAssistantComposeFile(options).subscribe({
-      next: (blob) => {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'docker-compose.yml';
-        link.click();
-        URL.revokeObjectURL(url);
-      },
+      next: (blob) => saveBlob(blob, 'docker-compose.yml'),
       error: (err) => this.composeError.set(errorMessage(err)),
     });
   }
@@ -194,4 +325,14 @@ export class HomeAssistantPage {
       this.error.set('A vágólapra másolás nem sikerült; jelöld ki és másold kézzel.');
     }
   }
+}
+
+/** Egy letöltött fájl mentése a böngészővel. */
+function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
 }
