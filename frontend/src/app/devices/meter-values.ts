@@ -1,4 +1,4 @@
-import type { Device, SwitchState } from '@iot-sim/shared';
+import type { Device, EnergyChannelState, SwitchState } from '@iot-sim/shared';
 
 /** A jelentett értékek a szerver mérési modellje szerint (meter.ts). */
 export interface MeterValues {
@@ -43,4 +43,24 @@ export function formatEnergy(wh: number): string {
 
 export function formatNumber(value: number, digits: number): string {
   return new Intl.NumberFormat('hu-HU', { maximumFractionDigits: digits }).format(value);
+}
+
+/** Egy mérőcsatorna megjelenített értékei a szerver modellje szerint (channel.ts). */
+export interface ChannelValues {
+  current: number;
+  /** Wh, a megadott pillanatig léptetve */
+  energyImport: number;
+  energyExport: number;
+}
+
+export function channelValues(state: EnergyChannelState, now: number): ChannelValues {
+  const divisor = state.voltage * state.powerFactor;
+  const current = state.currentOverride ?? (divisor > 0 ? Math.abs(state.power) / divisor : 0);
+  const elapsedMs = Math.max(0, now - Date.parse(state.energyUpdatedAt));
+  const wh = (Math.abs(state.power) * elapsedMs) / 3_600_000;
+  return {
+    current,
+    energyImport: state.energyImportWh + (state.power > 0 ? wh : 0),
+    energyExport: state.energyExportWh + (state.power < 0 ? wh : 0),
+  };
 }

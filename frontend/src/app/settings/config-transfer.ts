@@ -31,6 +31,7 @@ export class ConfigTransfer {
   protected readonly typeNames: Record<string, string> = {
     'shelly-1pm': 'Shelly 1PM',
     'shelly-2pm': 'Shelly 2PM',
+    'shelly-3em-63': 'Shelly 3EM-63',
     tasmota: 'Tasmota',
   };
 

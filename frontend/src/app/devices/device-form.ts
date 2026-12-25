@@ -7,10 +7,13 @@ import {
   type Device,
   type DeviceType,
   defaultTasmotaTopic,
+  isEnergyMeterType,
   SHELLY_ADDON_MAX_SENSORS,
-  SHELLY_GENERATIONS,
+  SHELLY_CHANNEL_COUNT,
   SHELLY_MODELS,
   SHELLY_SWITCH_COUNT,
+  SHELLY_TYPE_GENERATIONS,
+  type ShellyEmProfile,
   type ShellyDeviceType,
   type ShellyGeneration,
   shellyDeviceId,
@@ -57,7 +60,6 @@ export class DeviceForm {
   /** Az útvonal paramétere; ha van, szerkesztés. */
   readonly id = input<string>();
 
-  protected readonly generations = SHELLY_GENERATIONS;
   protected readonly addonCounts = range(1, SHELLY_ADDON_MAX_SENSORS);
   protected readonly relayCounts = range(1, TASMOTA_MAX_RELAYS);
   protected readonly tasmotaSensorCounts = range(0, TASMOTA_MAX_SENSORS);
@@ -78,6 +80,7 @@ export class DeviceForm {
       enableControl: [true],
       addonEnabled: [false],
       sensorCount: [1],
+      emProfile: ['triphase' as ShellyEmProfile],
     }),
     tasmota: this.fb.nonNullable.group({
       topic: ['', [Validators.maxLength(64), Validators.pattern(TASMOTA_TOPIC)]],
@@ -119,6 +122,13 @@ export class DeviceForm {
     () => this.editing() && this.store.loaded() && !this.device(),
   );
   protected readonly isTasmota = computed(() => this.raw().type === 'tasmota');
+  /** Csak mérő (Shelly 3EM-63): nincs kapcsoló, nincs Add-on, van mérőprofil. */
+  protected readonly isMeter = computed(() => isEnergyMeterType(this.raw().type));
+  /** A kiválasztott Shelly típus generációi (a 3EM-63 csak Gen3). */
+  protected readonly generations = computed(() => {
+    const type = this.raw().type;
+    return type === 'tasmota' ? [] : SHELLY_TYPE_GENERATIONS[type];
+  });
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -168,7 +178,8 @@ export class DeviceForm {
     }
     const s = v.shelly;
     const type = v.type as ShellyDeviceType;
-    const sensorCount = s.addonEnabled ? Number(s.sensorCount) : 0;
+    const meter = isEnergyMeterType(type);
+    const sensorCount = s.addonEnabled && !meter ? Number(s.sensorCount) : 0;
     return {
       id: '',
       name: v.name,
@@ -183,7 +194,8 @@ export class DeviceForm {
         rpcNtf: s.rpcNtf,
         statusNtf: s.statusNtf,
         enableControl: s.enableControl,
-        addon: { enabled: s.addonEnabled, sensorCount },
+        addon: { enabled: sensorCount > 0, sensorCount },
+        ...(meter ? { emProfile: s.emProfile } : {}),
       },
       switches: range(0, SHELLY_SWITCH_COUNT[type] - 1).map((index) => ({
         index,
@@ -196,6 +208,21 @@ export class DeviceForm {
         tC: null,
         error: null,
       })),
+      ...(meter
+        ? {
+            channels: range(0, SHELLY_CHANNEL_COUNT[type] - 1).map((index) => ({
+              index,
+              power: 0,
+              voltage: 230,
+              powerFactor: 1,
+              frequency: 50,
+              currentOverride: null,
+              energyImportWh: 0,
+              energyExportWh: 0,
+              energyUpdatedAt: '',
+            })),
+          }
+        : {}),
     };
   });
 
@@ -213,7 +240,13 @@ export class DeviceForm {
     if (!device) return false;
     const draft = this.draft();
     const layout = (d: Device) =>
-      JSON.stringify([d.switches.length, d.sensors.length, d.tasmota?.hasEnergy, d.shelly?.addon]);
+      JSON.stringify([
+        d.switches.length,
+        d.sensors.length,
+        d.tasmota?.hasEnergy,
+        d.shelly?.addon,
+        d.shelly?.emProfile,
+      ]);
     return layout(device) !== layout(draft);
   });
 
@@ -232,6 +265,15 @@ export class DeviceForm {
         shelly.enable({ emitEvent: false });
         // A generáció az azonosító része: szerkesztéskor nem változhat.
         if (this.editing()) shelly.controls.generation.disable({ emitEvent: false });
+      }
+    });
+
+    // A típushoz nem választható generáció helyett az első választható lép.
+    effect(() => {
+      const generations = this.generations();
+      const control = this.form.controls.shelly.controls.generation;
+      if (generations.length > 0 && !generations.includes(control.value)) {
+        control.setValue(generations[0]);
       }
     });
 
@@ -312,11 +354,15 @@ export class DeviceForm {
 
   private shellyFields() {
     const s = this.form.controls.shelly.getRawValue();
-    return {
+    const common = {
       topicPrefix: s.topicPrefix.trim() || null,
       rpcNtf: s.rpcNtf,
       statusNtf: s.statusNtf,
       enableControl: s.enableControl,
+    };
+    if (this.isMeter()) return { ...common, emProfile: s.emProfile };
+    return {
+      ...common,
       addon: {
         enabled: s.addonEnabled,
         sensorCount: s.addonEnabled ? Number(s.sensorCount) : 0,
@@ -373,6 +419,7 @@ export class DeviceForm {
           enableControl: s.enableControl,
           addonEnabled: s.addon.enabled,
           sensorCount: s.addon.enabled ? s.addon.sensorCount : 1,
+          emProfile: s.emProfile ?? 'triphase',
         },
       });
       this.form.controls.shelly.controls.generation.disable();

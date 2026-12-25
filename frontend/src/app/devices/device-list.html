@@ -19,6 +19,7 @@
       <option value="">Minden típus</option>
       <option value="shelly-1pm">Shelly 1PM</option>
       <option value="shelly-2pm">Shelly 2PM</option>
+      <option value="shelly-3em-63">Shelly 3EM-63</option>
       <option value="tasmota">Tasmota</option>
     </select>
   }
@@ -94,6 +95,20 @@
                   <span class="small text-secondary">{{
                     sw.meter ? power(device, sw) : sw.output ? 'Be' : 'Ki'
                   }}</span>
+                </li>
+              }
+              @for (ch of device.channels ?? []; track ch.index) {
+                <li class="d-flex align-items-center justify-content-between py-1">
+                  <span>{{ channelLabel(device, ch.index) }}</span>
+                  <span class="small text-secondary">{{ watts(ch.power) }}</span>
+                </li>
+              }
+              @if (device.channels?.length) {
+                <li
+                  class="d-flex align-items-center justify-content-between py-1 border-top fw-semibold"
+                >
+                  <span>Összesen</span>
+                  <span class="small">{{ watts(channelTotal(device)) }}</span>
                 </li>
               }
             </ul>

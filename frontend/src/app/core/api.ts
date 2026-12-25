@@ -16,6 +16,7 @@ import type {
   MqttLogEntry,
   SetSensorRequest,
   UpdateDeviceRequest,
+  SetChannelRequest,
 } from '@iot-sim/shared';
 import { Observable } from 'rxjs';
 
@@ -75,6 +76,14 @@ export class Api {
 
   setSensor(id: string, index: number, body: SetSensorRequest): Observable<DeviceView> {
     return this.http.put<DeviceView>(`/api/devices/${id}/sensors/${index}`, body);
+  }
+
+  setChannel(id: string, index: number, patch: SetChannelRequest): Observable<DeviceView> {
+    return this.http.put<DeviceView>(`/api/devices/${id}/channels/${index}`, patch);
+  }
+
+  resetChannel(id: string, index: number): Observable<DeviceView> {
+    return this.http.post<DeviceView>(`/api/devices/${id}/channels/${index}/reset`, {});
   }
 
   resetEnergy(id: string, index: number): Observable<DeviceView> {
