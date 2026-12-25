@@ -34,6 +34,7 @@ export class DeviceList {
   protected readonly identity = identity;
   protected readonly switchLabel = switchLabel;
   protected readonly channelLabel = channelLabel;
+  protected readonly formatNumber = formatNumber;
 
   protected watts(value: number): string {
     return `${formatNumber(value, 1)} W`;

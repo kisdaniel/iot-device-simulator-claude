@@ -1,0 +1,134 @@
+<div class="row g-2 text-center mb-3" data-testid="inverter-summary">
+  <div class="col-6 col-md-3">
+    <div class="small text-secondary">Inverter (AC)</div>
+    <div class="fs-5 fw-semibold">{{ formatNumber(ac(), 1) }} W</div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="small text-secondary">Hálózat</div>
+    <div class="fs-5 fw-semibold">
+      {{ grid() === null ? '–' : formatNumber(grid()!, 1) + ' W' }}
+    </div>
+    @if (grid() !== null && grid()! < 0) {
+      <div class="small text-success">betáplálás</div>
+    }
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="small text-secondary">Fogyasztás</div>
+    <div class="fs-5 fw-semibold">
+      {{ load() === null ? '–' : formatNumber(load()!, 1) + ' W' }}
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="small text-secondary">Leadott energia</div>
+    <div class="fs-5 fw-semibold text-nowrap">{{ formatEnergy(energy()) }}</div>
+  </div>
+</div>
+
+<div class="row g-2">
+  <div class="col-sm-4">
+    <label class="form-label small mb-1" [for]="fieldId('pv')">Napelem</label>
+    <div class="input-group input-group-sm has-validation">
+      <input
+        type="number"
+        class="form-control"
+        min="0"
+        step="1"
+        [max]="pvMax"
+        [id]="fieldId('pv')"
+        [value]="inverter().pvPower"
+        [class.is-invalid]="invalid()['pvPower']"
+        (change)="commit('pvPower', $event)"
+      />
+      <span class="input-group-text">W</span>
+      <div class="invalid-feedback">{{ invalid()['pvPower'] }}</div>
+    </div>
+  </div>
+  @if (config().hasBattery) {
+    <div class="col-sm-4">
+      <label class="form-label small mb-1" [for]="fieldId('battery')"
+        >Akku <span class="text-secondary">(+ kisütés, − töltés)</span></label
+      >
+      <div class="input-group input-group-sm has-validation">
+        <input
+          type="number"
+          class="form-control"
+          step="1"
+          [min]="-batteryMax"
+          [max]="batteryMax"
+          [id]="fieldId('battery')"
+          [value]="inverter().batteryPower"
+          [class.is-invalid]="invalid()['batteryPower']"
+          (change)="commit('batteryPower', $event)"
+        />
+        <span class="input-group-text">W</span>
+        <div class="invalid-feedback">{{ invalid()['batteryPower'] }}</div>
+      </div>
+    </div>
+    <div class="col-sm-4">
+      <label class="form-label small mb-1" [for]="fieldId('soc')">Töltöttség</label>
+      <div class="input-group input-group-sm has-validation">
+        <input
+          type="number"
+          class="form-control"
+          min="0"
+          max="100"
+          step="0.1"
+          [id]="fieldId('soc')"
+          [value]="inverter().soc"
+          [class.is-invalid]="invalid()['soc']"
+          (change)="commit('soc', $event)"
+        />
+        <span class="input-group-text">%</span>
+        <div class="invalid-feedback">{{ invalid()['soc'] }}</div>
+      </div>
+    </div>
+  }
+  @for (i of phases(); track i) {
+    <div class="col-4 col-sm-3">
+      <label class="form-label small mb-1" [for]="fieldId('u' + i)"
+        >UAC{{ phases().length > 1 ? ' L' + (i + 1) : '' }}</label
+      >
+      <div class="input-group input-group-sm has-validation">
+        <input
+          type="number"
+          class="form-control"
+          min="0"
+          max="300"
+          step="0.1"
+          [id]="fieldId('u' + i)"
+          [value]="inverter().voltages[i]"
+          [class.is-invalid]="invalid()['voltage' + i]"
+          (change)="commitVoltage(i, $event)"
+        />
+        <span class="input-group-text">V</span>
+        <div class="invalid-feedback">{{ invalid()['voltage' + i] }}</div>
+      </div>
+    </div>
+  }
+  <div class="col-sm-3">
+    <label class="form-label small mb-1" [for]="fieldId('energy')">Számláló (E_Total)</label>
+    <div class="input-group input-group-sm has-validation">
+      <input
+        type="number"
+        class="form-control"
+        min="0"
+        placeholder="új érték"
+        [id]="fieldId('energy')"
+        [class.is-invalid]="invalid()['energyTotalWh']"
+        (change)="commit('energyTotalWh', $event)"
+      />
+      <span class="input-group-text">Wh</span>
+      <div class="invalid-feedback">{{ invalid()['energyTotalWh'] }}</div>
+    </div>
+  </div>
+</div>
+
+<p class="small text-secondary mt-3 mb-0">
+  Az AC teljesítmény a napelem és az akku összege (veszteség nélkül); a fogyasztás a hálózat és az
+  inverter összege. A Solar API ezeket a Fronius előjeleivel adja (pl. <code>P_Load</code>
+  negatív).
+</p>
+
+@if (error(); as message) {
+  <div class="alert alert-danger py-2 small mt-2 mb-0" role="alert">{{ message }}</div>
+}
