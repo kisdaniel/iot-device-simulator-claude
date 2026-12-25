@@ -608,6 +608,65 @@ export const SIMULATOR_SEED_PATH = `${SIMULATOR_DATA_DIR}/devices.json`;
 /** A szimulátor képének alapértelmezett neve; a saját docker-compose.yml is ezen a néven építi. */
 export const SIMULATOR_DEFAULT_IMAGE = 'iot-device-simulator:latest';
 
+/** Az energiamonitor (a repó energy-monitor alkalmazása) mappája a compose mellett. */
+export const ENERGY_MONITOR_DATA_DIR = 'energy-monitor';
+/** A generált energiamonitor-konfiguráció fájlneve. */
+export const ENERGY_MONITOR_CONFIG_FILE = 'energy.yaml';
+/** A generált konfiguráció helye a compose mellett; a konténer /config mappája. */
+export const ENERGY_MONITOR_CONFIG_PATH = `${ENERGY_MONITOR_DATA_DIR}/config/${ENERGY_MONITOR_CONFIG_FILE}`;
+/** Az energiamonitor helyben épített képe (docker build -f energy-monitor/Dockerfile). */
+export const ENERGY_MONITOR_DEFAULT_IMAGE = 'energy-monitor:latest';
+
+export type PhaseId = 'L1' | 'L2' | 'L3';
+export const PHASE_IDS: readonly PhaseId[] = ['L1', 'L2', 'L3'];
+
+/** Az energiamonitor-konfiguráció generálásának beállításai. */
+export interface EnergyMonitorOptions {
+  /** A konfigurációba kerülő eszközök; elhagyva mind. */
+  ids?: string[];
+  /**
+   * A központi (hálózati) mérő eszköze: Fronius Smart Meterrel, Shelly 3EM-63 vagy
+   * mérős Tasmota. Elhagyva az első alkalmas (Fronius, majd 3EM-63); null: nincs
+   * hálózati mérő (szigetüzem).
+   */
+  gridId?: string | null;
+  /**
+   * Egyfázisú mérők fázisa a házban, kulcs: `<eszköz-id>:<kapcsoló sorszáma>`,
+   * Froniusnál `<eszköz-id>:inverter`; elhagyva L1.
+   */
+  phases?: Record<string, PhaseId>;
+  /** Az energiamonitor MQTT-brokere (a compose-ban az MQTT_URL felülírja). */
+  mqtt: { url: string; username?: string | null };
+  /** A szimulátor címe, amelyen az energiamonitor a Fronius Solar API-t éri el. */
+  simulatorUrl: string;
+}
+
+/** Egy mérő az energiamonitor-konfigurációban (a felület fázisválasztójához). */
+export interface EnergyMonitorMeter {
+  /** A fázis-hozzárendelés kulcsa (lásd EnergyMonitorOptions.phases). */
+  key: string;
+  /** Az energiamonitorbeli azonosító. */
+  id: string;
+  name: string;
+  role: 'grid' | 'source' | 'consumer';
+  /** Az energiamonitor mérőtípusa, pl. shelly-gen2, fronius-gen24. */
+  type: string;
+  phases: 1 | 3;
+  /** Egyfázisúnál a fázis; háromfázisúnál null. */
+  phase: PhaseId | null;
+}
+
+/** POST /api/energy-monitor/config válasza. */
+export interface EnergyMonitorConfigResult {
+  yaml: string;
+  meters: EnergyMonitorMeter[];
+  /** A hálózati mérőnek választható eszközök. */
+  gridCandidates: { id: string; name: string }[];
+  /** A ténylegesen választott hálózati mérő eszköze; null: nincs. */
+  gridId: string | null;
+  warnings: string[];
+}
+
 /** A generált docker-compose.yml beállításai (POST /api/homeassistant/compose). */
 export interface ComposeOptions {
   mosquitto: {
@@ -631,6 +690,15 @@ export interface ComposeOptions {
     /** Első induláskor a SIMULATOR_SEED_PATH fájlból töltse be az eszközöket. */
     seedDevices: boolean;
   };
+  /**
+   * Az energiamonitor (a repó energy-monitor alkalmazása); a konfigurációját az
+   * ENERGY_MONITOR_CONFIG_PATH útvonalról olvassa. Hiányzik: nincs benne.
+   */
+  energyMonitor?: {
+    enabled: boolean;
+    /** A gépen már meglévő kép neve; a compose nem építi és nem tölti le. */
+    image: string;
+  };
 }
 
 /** Az alapbeállítás: Mosquitto jelszó nélkül, Node-RED és szimulátor nélkül. */
@@ -639,6 +707,7 @@ export const DEFAULT_COMPOSE_OPTIONS: ComposeOptions = {
   broker: null,
   nodeRed: { enabled: false },
   simulator: { enabled: false, image: SIMULATOR_DEFAULT_IMAGE, seedDevices: false },
+  energyMonitor: { enabled: false, image: ENERGY_MONITOR_DEFAULT_IMAGE },
 };
 
 /** A generált compose és a hozzá tartozó figyelmeztetések. */
