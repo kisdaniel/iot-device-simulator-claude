@@ -7,8 +7,9 @@ export type DeviceType =
   | 'shelly-1pm'
   | 'shelly-2pm'
   | 'shelly-3em-63'
-  | 'tasmota';
-export type ShellyDeviceType = Exclude<DeviceType, 'tasmota'>;
+  | 'tasmota'
+  | 'fronius-gen24';
+export type ShellyDeviceType = Exclude<DeviceType, 'tasmota' | 'fronius-gen24'>;
 export type ShellyGeneration = 2 | 3 | 4;
 
 export const SHELLY_DEVICE_TYPES: readonly ShellyDeviceType[] = [
@@ -52,6 +53,11 @@ export const SHELLY_EM_PROFILES: readonly ShellyEmProfile[] = [
   'triphase',
   'monophase',
 ];
+
+/** A Shelly típusok (MQTT, Gen2+ API). */
+export function isShellyType(type: DeviceType): type is ShellyDeviceType {
+  return (SHELLY_DEVICE_TYPES as readonly DeviceType[]).includes(type);
+}
 
 /** Csak mérő (nincs kapcsolója), pl. Shelly 3EM-63. */
 export function isEnergyMeterType(type: DeviceType): boolean {
@@ -173,6 +179,61 @@ export function shellyTopicPrefix(
 ): string {
   return config.topicPrefix || config.deviceId;
 }
+
+/**
+ * Fronius GEN24 inverter (opcionális Smart Meterrel és akkumulátorral). Nem MQTT-n,
+ * hanem a Solar API-n (HTTP, JSON) érhető el; a szimulátor a saját portján,
+ * eszközönként külön útvonal-előtaggal szolgálja ki: /api/fronius/<deviceId>.
+ */
+export interface FroniusConfig {
+  /** Az útvonal-előtag azonosítója, pl. gen24-a1b2c3; eszközök között egyedi. */
+  deviceId: string;
+  /** Symo GEN24: 3, Primo GEN24: 1 */
+  phases: 1 | 3;
+  /** A Solar API-beli inverterazonosító (alap: 1). */
+  inverterDeviceId: number;
+  /** Van-e Smart Meter a betáplálási ponton. */
+  hasMeter: boolean;
+  /** A Smart Meter azonosítója a Solar API-ban (alap: 0). */
+  meterDeviceId: number;
+  /** Van-e akkumulátor (GEN24 Plus). */
+  hasBattery: boolean;
+}
+
+/** A Fronius inverter (GEN24) állítható és számolt állapota. */
+export interface InverterState {
+  /** W, napelemes (DC) termelés, ≥ 0 */
+  pvPower: number;
+  /** W, akkumulátor: + kisütés (az inverter felé), − töltés */
+  batteryPower: number;
+  /** %, az akkumulátor töltöttsége */
+  soc: number;
+  /** V, az inverter fázisfeszültségei (L1, L2, L3; egyfázisúnál csak az első számít) */
+  voltages: [number, number, number];
+  /** Wh, az inverter által leadott AC energia (E_Total) */
+  energyTotalWh: number;
+  energyUpdatedAt: string;
+}
+
+/** Az inverter teljesítményhatárai (W). */
+export const INVERTER_PV_MAX = 30000;
+export const INVERTER_BATTERY_MAX = 15000;
+
+/** PUT /api/devices/:id/inverter törzse; csak a megadott mezők változnak. */
+export type SetInverterRequest = Partial<
+  Pick<
+    InverterState,
+    'pvPower' | 'batteryPower' | 'soc' | 'voltages' | 'energyTotalWh'
+  >
+>;
+
+/** A Fronius eszköz Solar API-útvonalának előtagja a szimulátoron belül. */
+export function froniusBasePath(config: Pick<FroniusConfig, 'deviceId'>): string {
+  return `/api/fronius/${config.deviceId}`;
+}
+
+/** Fronius útvonal-azonosító: kisbetű, szám, kötőjel. */
+export const FRONIUS_DEVICE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export interface TasmotaConfig {
   /** 12 hex jegy, nagybetűs; a discovery topicjához */
@@ -338,10 +399,16 @@ export interface Device {
   enabled: boolean;
   shelly?: ShellyConfig;
   tasmota?: TasmotaConfig;
+  fronius?: FroniusConfig;
   switches: SwitchState[];
   sensors: TemperatureState[];
-  /** Energiamérő-csatornák (Shelly 3EM-63: A, B, C); más típusnál hiányzik. */
+  /**
+   * Energiamérő-csatornák (Shelly 3EM-63: A, B, C; Fronius Smart Meter: a fázisai);
+   * más típusnál hiányzik.
+   */
   channels?: EnergyChannelState[];
+  /** Fronius inverter állapota; más típusnál hiányzik. */
+  inverter?: InverterState;
 }
 
 export type DeviceRunStatus = 'online' | 'offline';
@@ -377,12 +444,24 @@ export function tasmotaDiscoveryTopic(
   return `tasmota/discovery/${mac.toUpperCase()}/${kind}`;
 }
 
+/** A Fronius beállításai felvételkor; az elhagyott mezők alapértéket kapnak. */
+export interface FroniusSettings {
+  /** elhagyva gen24-<6 véletlen hex jegy> */
+  deviceId?: string;
+  phases?: 1 | 3;
+  inverterDeviceId?: number;
+  hasMeter?: boolean;
+  meterDeviceId?: number;
+  hasBattery?: boolean;
+}
+
 /** POST /api/devices törzse; a típusnak megfelelő beállítás kötelező. */
 export interface CreateDeviceRequest {
   name: string;
   type: DeviceType;
   enabled?: boolean;
   tasmota?: TasmotaSettings;
+  fronius?: FroniusSettings;
   shelly?: {
     generation: ShellyGeneration;
     /** 12 hexadecimális jegy; elhagyva véletlenszerű */
@@ -413,6 +492,8 @@ export interface UpdateDeviceRequest {
   };
   /** A relék, a mérő vagy a hőmérők számának változásakor az eszköz újraindul. */
   tasmota?: Partial<Omit<TasmotaSettings, 'mac'>>;
+  /** A fázisszám és a mérő, akkumulátor megléte is állítható; az azonosító nem. */
+  fronius?: Partial<Omit<FroniusSettings, 'deviceId'>>;
 }
 
 /** PUT /api/devices/:id/sensors/:index törzse. */
@@ -625,6 +706,9 @@ export interface ConfigFileDevice {
   switches?: ConfigFileSwitch[];
   sensors?: ConfigFileSensor[];
   channels?: ConfigFileChannel[];
+  fronius?: Partial<Omit<FroniusConfig, 'deviceId'>> &
+    Pick<FroniusConfig, 'deviceId'>;
+  inverter?: Partial<Omit<InverterState, 'energyUpdatedAt'>>;
 }
 
 /** Az import és az export közös formátuma. */
