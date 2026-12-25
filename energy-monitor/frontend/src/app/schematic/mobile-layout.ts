@@ -14,6 +14,7 @@ import {
   formatPower,
   gridFlowLines,
   gridFlowTotals,
+  islandBox,
   type Junction,
   laneColor,
   lanes,
@@ -102,59 +103,69 @@ export function buildMobileLayout(
     return full;
   };
 
-  // Hálózat és főmérő (sorosan, a sín vonalán) -------------------------------
-  const gridTotal = grid.total;
-  const supply = push({
-    id: 'grid-supply',
-    kind: 'grid',
-    x: PAD,
-    y: PAD,
-    w: W - 2 * PAD,
-    icon: 'bi-lightning-charge-fill',
-    title: 'Hálózat',
-    value: fmt(Math.abs(gridTotal)),
-    lines: [
-      (energy ? 'nettó ' : '') +
-        (Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'),
-    ],
-    online: grid.online,
-    badge: null,
-    flows: [],
-  });
-  const meterFlows = grid.online
-    ? gridFlowLines(
-        energy ? energyGridFlows(totalsOf(energy, grid.id), mode) : gridFlowTotals(grid.power),
-        fmt,
-      )
-    : [];
-  const meterLines = phaseLines(grid, mode, fmt);
-  const meter = push({
-    id: grid.id,
-    kind: 'meter',
-    x: PAD,
-    y: supply.y + supply.h + GAP * 2,
-    w: W - 2 * PAD,
-    icon: grid.icon ?? 'bi-speedometer2',
-    title: grid.name,
-    value: fmt(gridTotal, true),
-    lines: meterLines,
-    online: grid.online,
-    badge: null,
-    flows: meterFlows,
-  });
-  const gridColor = gridTotal >= 0 ? COLORS.import : COLORS.export;
-  for (const lane of nodeLanes(grid, mode)) {
-    wires.push({
-      id: `m-grid-${lane}`,
-      d: `M${laneX(mode, lane)} ${supply.y + supply.h} V${meter.y}`,
-      power: laneValue(grid.power, mode, lane),
-      color: laneColor(mode, lane, gridColor),
-      label: null,
-      labelX: 0,
-      labelY: 0,
+  // Hálózat és főmérő (sorosan, a sín vonalán); szigetüzemben jelzőmező ----
+  let busTop: number;
+  if (grid) {
+    const gridTotal = grid.total;
+    const supply = push({
+      id: 'grid-supply',
+      kind: 'grid',
+      x: PAD,
+      y: PAD,
+      w: W - 2 * PAD,
+      icon: 'bi-lightning-charge-fill',
+      title: 'Hálózat',
+      value: fmt(Math.abs(gridTotal)),
+      lines: [
+        (energy ? 'nettó ' : '') +
+          (Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'),
+      ],
+      online: grid.online,
+      badge: null,
+      flows: [],
     });
+    const meterFlows = grid.online
+      ? gridFlowLines(
+          energy ? energyGridFlows(totalsOf(energy, grid.id), mode) : gridFlowTotals(grid.power),
+          fmt,
+        )
+      : [];
+    const meterLines = phaseLines(grid, mode, fmt);
+    const meter = push({
+      id: grid.id,
+      kind: 'meter',
+      x: PAD,
+      y: supply.y + supply.h + GAP * 2,
+      w: W - 2 * PAD,
+      icon: grid.icon ?? 'bi-speedometer2',
+      title: grid.name,
+      value: fmt(gridTotal, true),
+      lines: meterLines,
+      online: grid.online,
+      badge: null,
+      flows: meterFlows,
+    });
+    const gridColor = gridTotal >= 0 ? COLORS.import : COLORS.export;
+    for (const lane of nodeLanes(grid, mode)) {
+      wires.push({
+        id: `m-grid-${lane}`,
+        d: `M${laneX(mode, lane)} ${supply.y + supply.h} V${meter.y}`,
+        power: laneValue(grid.power, mode, lane),
+        color: laneColor(mode, lane, gridColor),
+        label: null,
+        labelX: 0,
+        labelY: 0,
+      });
+    }
+    busTop = meter.y + meter.h;
+  } else {
+    const island = push({
+      ...islandBox(PAD, PAD, W - 2 * PAD, 0),
+      h: undefined,
+      lines: ['a házat az inverter táplálja'],
+    });
+    busTop = island.y + island.h;
   }
-  const busTop = meter.y + meter.h;
   let y = busTop + GAP * 2;
 
   // Egy leágazó sor a sínről --------------------------------------------------

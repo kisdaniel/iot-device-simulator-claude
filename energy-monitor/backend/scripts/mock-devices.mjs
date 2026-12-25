@@ -85,7 +85,10 @@ function step() {
     : 0;
   const load = phaseSum.reduce((a, b) => a + b, 0);
   let bat = 0;
-  if (pv > load && battery.soc < 99)
+  if (!grid) {
+    // Szigetüzem: az inverter pontosan a ház terhelését adja, a különbséget az akku fedezi.
+    bat = load / 0.97 - pv;
+  } else if (pv > load && battery.soc < 99)
     bat = -Math.min(2500, pv - load); // töltés
   else if (pv < load && battery.soc > 10) bat = Math.min(2500, load - pv); // kisütés
   battery.soc = Math.min(
@@ -105,6 +108,7 @@ function step() {
   const w = INVERTER_PHASE_WEIGHTS,
     ws = w[0] + w[1] + w[2];
   state.grid = phaseSum.map((v, i) => v - (inverterAc * w[i]) / ws);
+  state.phaseLoad = phaseSum;
 }
 
 // --- MQTT: Shelly Gen2+ eszközök --------------------------------------------
@@ -317,12 +321,20 @@ function froniusResponse(url) {
       };
     const i = Math.abs(state.inverterAc) / 3 / 235;
     const v = (value, unit) => ({ Unit: unit, Value: value });
+    // Szigetüzemben az inverter fázisonként a terhelést adja le.
+    const load = state.phaseLoad ?? [1, 1, 1];
+    const total = load.reduce((a, b) => a + b, 0) || 1;
+    const amps = grid
+      ? [i, i * 1.02, i * 0.99]
+      : load.map(
+          (l, k) => (state.inverterAc * l) / total / [235.6, 241.5, 235.7][k],
+        );
     return {
       Body: {
         Data: {
-          IAC_L1: v(i, 'A'),
-          IAC_L2: v(i * 1.02, 'A'),
-          IAC_L3: v(i * 0.99, 'A'),
+          IAC_L1: v(amps[0], 'A'),
+          IAC_L2: v(amps[1], 'A'),
+          IAC_L3: v(amps[2], 'A'),
           UAC_L1: v(235.6, 'V'),
           UAC_L2: v(241.5, 'V'),
           UAC_L3: v(235.7, 'V'),

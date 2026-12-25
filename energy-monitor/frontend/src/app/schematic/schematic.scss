@@ -121,6 +121,13 @@
 .box-grid {
   --box-accent: #ef4444;
 }
+.box-island {
+  --box-accent: #94a3b8;
+
+  rect {
+    stroke-dasharray: 6 4;
+  }
+}
 .box-meter {
   --box-accent: #f97316;
 }

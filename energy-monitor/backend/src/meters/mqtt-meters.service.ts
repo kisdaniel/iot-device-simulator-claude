@@ -13,6 +13,7 @@ import type {
   ShellyMeterConfig,
   TasmotaMeterConfig,
 } from '../config/energy-config.js';
+import { allMeters } from '../config/energy-config.js';
 import { EnergyState } from '../energy/energy-state.service.js';
 import { ShellyGen1DeviceState } from './shelly/shelly-gen1.js';
 import {
@@ -59,7 +60,7 @@ export class MqttMetersService
     @Inject(ENERGY_CONFIG) private readonly config: EnergyConfig,
     private readonly state: EnergyState,
   ) {
-    const meters = [config.grid, ...config.sources, ...config.consumers].filter(
+    const meters = allMeters(config).filter(
       (m): m is ShellyMeterConfig =>
         m.type === 'shelly-gen2' || m.type === 'shelly-3em-gen3',
     );
@@ -68,7 +69,7 @@ export class MqttMetersService
       list.push(new ShellyDeviceState(meter));
       this.devices.set(meter.topicPrefix, list);
     }
-    const gen1 = [config.grid, ...config.sources, ...config.consumers].filter(
+    const gen1 = allMeters(config).filter(
       (m): m is ShellyGen1MeterConfig => m.type === 'shelly-gen1',
     );
     for (const meter of gen1) {
@@ -79,11 +80,9 @@ export class MqttMetersService
         this.gen1Topics.set(topic, list);
       }
     }
-    const tasmota = [
-      config.grid,
-      ...config.sources,
-      ...config.consumers,
-    ].filter((m): m is TasmotaMeterConfig => m.type === 'tasmota');
+    const tasmota = allMeters(config).filter(
+      (m): m is TasmotaMeterConfig => m.type === 'tasmota',
+    );
     for (const meter of tasmota) {
       for (const topic of [
         tasmotaTopic(meter, 'tele', 'SENSOR'),

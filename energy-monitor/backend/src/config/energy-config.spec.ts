@@ -130,7 +130,7 @@ describe('parseEnergyConfig', () => {
       ...valid,
       grid: { ...valid.grid, phaseMap: ['L2', 'L3', 'L1'] },
     });
-    expect(config.grid.phaseMap).toEqual(['L2', 'L3', 'L1']);
+    expect(config.grid!.phaseMap).toEqual(['L2', 'L3', 'L1']);
     expect(config.consumers[0].phaseMap).toBeNull();
     expect(
       problems({
@@ -231,7 +231,15 @@ describe('parseEnergyConfig', () => {
     ]);
   });
 
-  it('a központi mérő kötelező', () => {
-    expect(problems({ mqtt: {} })).toContain('grid: a központi mérő kötelező');
+  it('grid nélkül (szigetüzem) legalább egy áramforrás kell', () => {
+    expect(problems({ mqtt: {} })).toEqual([
+      expect.stringMatching(
+        /^grid: a központi mérő hiányzik, és áramforrás sincs/,
+      ),
+    ]);
+    const island = parseEnergyConfig({
+      sources: [{ id: 'inv', type: 'fronius-gen24', host: 'http://h' }],
+    });
+    expect(island.grid).toBeNull();
   });
 });

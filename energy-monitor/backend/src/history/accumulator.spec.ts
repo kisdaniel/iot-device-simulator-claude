@@ -100,4 +100,13 @@ describe('EnergyAccumulator', () => {
         .get('main')!.pos[0],
     ).toBeCloseTo(1, 6);
   });
+
+  it('szigetüzem: grid nélkül is számolja a házat és a nem mért részt', () => {
+    const acc = new EnergyAccumulator(10_000);
+    const snap = snapshot([0, 0, 0], { grid: null });
+    for (let t = 0; t <= 360; t++) acc.sample(snap, T0 + t * 1000); // 6 perc, másodpercenként
+    const hour = acc.pending().get(T0)!;
+    expect(hour.has('main')).toBe(false);
+    expect(hour.get('house')!.posSum).toBeCloseTo(280, 6);
+  });
 });

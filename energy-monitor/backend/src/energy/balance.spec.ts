@@ -37,7 +37,7 @@ describe('buildSnapshot', () => {
     const snap = buildSnapshot(config, readings, NOW, true);
     expect(snap.house).toEqual({ power: [500, 1100, 1200], total: 2800 });
     expect(snap.rest.power).toEqual([100, 950, 1200]);
-    expect(snap.grid.total).toBe(-200);
+    expect(snap.grid!.total).toBe(-200);
     expect(snap.sources[0].inverter?.pv).toBe(3200);
     expect(snap.consumers.every((c) => c.online)).toBe(true);
     expect(snap.consumers.map((c) => c.icon)).toEqual([null, 'tv']);
@@ -78,5 +78,23 @@ describe('buildSnapshot', () => {
       online: true,
       total: 50,
     });
+  });
+
+  it('szigetüzem: grid nélkül a ház fogyasztása az inverter kimenete', () => {
+    const island = parseEnergyConfig({
+      sources: [{ id: 'inv', type: 'fronius-gen24', host: 'http://h' }],
+      consumers: [
+        { id: 'boiler', type: 'shelly-gen2', phase: 'L1', topicPrefix: 'a' },
+      ],
+    });
+    expect(island.grid).toBeNull();
+    const readings = new Map<string, MeterReading>([
+      ['inv', { power: [1000, 500, 500], at: NOW }],
+      ['boiler', { power: [800, 0, 0], at: NOW }],
+    ]);
+    const snap = buildSnapshot(island, readings, NOW, true);
+    expect(snap.grid).toBeNull();
+    expect(snap.house).toEqual({ power: [1000, 500, 500], total: 2000 });
+    expect(snap.rest.power).toEqual([200, 500, 500]);
   });
 });

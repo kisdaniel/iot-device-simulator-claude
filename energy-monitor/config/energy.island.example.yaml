@@ -1,0 +1,43 @@
+# Energiamonitor – szigetüzemű (hálózat nélküli) rendszer mintakonfigurációja.
+# Nincs grid (központi mérő): a ház fogyasztása az inverter AC kimenete.
+# Az összes beállítás leírása: docs/energiamonitor-konfiguracio.md
+
+mqtt:
+  url: mqtt://localhost:1883
+  clientId: energy-monitor
+
+energy:
+  timeZone: Europe/Budapest
+
+sources:
+  - id: inverter
+    name: Fronius GEN24
+    type: fronius-gen24
+    phases: 3
+    host: http://192.168.1.101
+    deviceId: 1
+
+consumers:
+  - id: boiler
+    name: Bojler
+    type: shelly-gen2
+    phases: 1
+    phase: L1
+    topicPrefix: shelly1pmg3-a8032abe54dc
+    component: switch:0
+    icon: bojler
+
+  - id: washer
+    name: Mosógép
+    type: tasmota
+    phases: 1
+    phase: L2
+    topic: tasmota_A1B2C3
+    icon: mosogep
+
+  - id: heatpump
+    name: Hőszivattyú
+    type: shelly-3em-gen3
+    phases: 3
+    topicPrefix: shelly3em63g3-a0b1c2d3e4f6
+    icon: hoszivattyu

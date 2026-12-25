@@ -69,7 +69,7 @@ export class EnergyAccumulator {
       if (n.online) add(n.id, n.power, sumPhases(n.power));
     };
 
-    node(snapshot.grid);
+    if (snapshot.grid) node(snapshot.grid);
     snapshot.consumers.forEach(node);
     for (const source of snapshot.sources) {
       node(source);
@@ -80,7 +80,10 @@ export class EnergyAccumulator {
         add(batteryNodeId(source.id), null, source.inverter.battery);
     }
     // A számolt csomópontok csak teljes mérlegnél értelmesek.
-    if (snapshot.grid.online && snapshot.sources.every((s) => s.online)) {
+    const gridOk = snapshot.grid
+      ? snapshot.grid.online
+      : snapshot.sources.length > 0;
+    if (gridOk && snapshot.sources.every((s) => s.online)) {
       add(HOUSE_NODE_ID, snapshot.house.power, snapshot.house.total);
       add(snapshot.rest.id, snapshot.rest.power, snapshot.rest.total);
     }

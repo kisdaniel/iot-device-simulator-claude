@@ -15,7 +15,8 @@ import {
 /** Egy- vagy háromfázisú nézet. */
 export type ViewMode = 1 | 3;
 
-export type BoxKind = 'grid' | 'meter' | 'pv' | 'inverter' | 'battery' | 'consumer' | 'rest';
+export type BoxKind =
+  'grid' | 'island' | 'meter' | 'pv' | 'inverter' | 'battery' | 'consumer' | 'rest';
 
 export interface Box {
   id: string;
@@ -181,7 +182,7 @@ export function energySnapshot(snapshot: EnergySnapshot, summary: EnergySummary)
   const house = totalsOf(summary, HOUSE_NODE_ID);
   return {
     ...snapshot,
-    grid: node(snapshot.grid),
+    grid: snapshot.grid ? node(snapshot.grid) : null,
     consumers: snapshot.consumers.map(node),
     rest: node(snapshot.rest),
     sources: snapshot.sources.map((source) => {
@@ -326,6 +327,25 @@ export function busSegmentFlows(
   return segments;
 }
 
+/** Szigetüzem jelzése a hálózat helyén (nincs bekötve). */
+export function islandBox(x: number, y: number, w: number, h: number): Box {
+  return {
+    id: 'island',
+    kind: 'island',
+    x,
+    y,
+    w,
+    h,
+    icon: 'bi-house',
+    title: 'Szigetüzem',
+    value: 'nincs hálózat',
+    lines: ['a házat az inverter táplálja'],
+    online: true,
+    badge: null,
+    flows: [],
+  };
+}
+
 /**
  * Az ábra teljes elrendezése egy pillanatképből. Ha meg van adva az időszak
  * összesítése, a dobozok és a feliratok az energiát (Wh) mutatják.
@@ -346,69 +366,73 @@ export function buildLayout(
   const grid = snapshot.grid;
   const ls = lanes(mode);
 
-  // Hálózat és főmérő ------------------------------------------------------
-  const gridTotal = grid.total;
-  boxes.push({
-    id: 'grid-supply',
-    kind: 'grid',
-    x: 20,
-    y: BUS_Y - 55,
-    w: 120,
-    h: 110,
-    icon: 'bi-lightning-charge-fill',
-    title: 'Hálózat',
-    value: fmt(Math.abs(gridTotal)),
-    lines: [
-      (energy ? 'nettó ' : '') +
-        (Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'),
-    ],
-    online: grid.online,
-    badge: null,
-    flows: [],
-  });
-  boxes.push({
-    id: grid.id,
-    kind: 'meter',
-    x: 175,
-    y: BUS_Y - 55,
-    w: 150,
-    h: 110,
-    icon: grid.icon ?? 'bi-speedometer2',
-    title: grid.name,
-    value: fmt(gridTotal, true),
-    lines: phaseLines(grid, mode, fmt),
-    online: grid.online,
-    badge: null,
-    flows: grid.online
-      ? gridFlowLines(
-          energy ? energyGridFlows(totalsOf(energy, grid.id), mode) : gridFlowTotals(grid.power),
-          fmt,
-        )
-      : [],
-  });
-  const gridColor = gridTotal >= 0 ? COLORS.import : COLORS.export;
-  for (const lane of nodeLanes(grid, mode)) {
-    const y = busY(mode, lane);
-    const p = laneValue(grid.power, mode, lane);
-    const color = laneColor(mode, lane, gridColor);
-    wires.push({
-      id: `grid-in-${lane}`,
-      d: `M140 ${y} H175`,
-      power: p,
-      color,
-      label: null,
-      labelX: 0,
-      labelY: 0,
+  // Hálózat és főmérő; szigetüzemben (nincs hálózati mérő) egy jelzőmező ---
+  if (grid) {
+    const gridTotal = grid.total;
+    boxes.push({
+      id: 'grid-supply',
+      kind: 'grid',
+      x: 20,
+      y: BUS_Y - 55,
+      w: 120,
+      h: 110,
+      icon: 'bi-lightning-charge-fill',
+      title: 'Hálózat',
+      value: fmt(Math.abs(gridTotal)),
+      lines: [
+        (energy ? 'nettó ' : '') +
+          (Math.abs(gridTotal) < 1 ? 'nincs áramlás' : gridTotal > 0 ? 'vételezés' : 'betáplálás'),
+      ],
+      online: grid.online,
+      badge: null,
+      flows: [],
     });
-    wires.push({
-      id: `grid-bus-${lane}`,
-      d: `M325 ${y} H${trunkX(mode, lane)}`,
-      power: p,
-      color,
-      label: null,
-      labelX: 0,
-      labelY: 0,
+    boxes.push({
+      id: grid.id,
+      kind: 'meter',
+      x: 175,
+      y: BUS_Y - 55,
+      w: 150,
+      h: 110,
+      icon: grid.icon ?? 'bi-speedometer2',
+      title: grid.name,
+      value: fmt(gridTotal, true),
+      lines: phaseLines(grid, mode, fmt),
+      online: grid.online,
+      badge: null,
+      flows: grid.online
+        ? gridFlowLines(
+            energy ? energyGridFlows(totalsOf(energy, grid.id), mode) : gridFlowTotals(grid.power),
+            fmt,
+          )
+        : [],
     });
+    const gridColor = gridTotal >= 0 ? COLORS.import : COLORS.export;
+    for (const lane of nodeLanes(grid, mode)) {
+      const y = busY(mode, lane);
+      const p = laneValue(grid.power, mode, lane);
+      const color = laneColor(mode, lane, gridColor);
+      wires.push({
+        id: `grid-in-${lane}`,
+        d: `M140 ${y} H175`,
+        power: p,
+        color,
+        label: null,
+        labelX: 0,
+        labelY: 0,
+      });
+      wires.push({
+        id: `grid-bus-${lane}`,
+        d: `M325 ${y} H${trunkX(mode, lane)}`,
+        power: p,
+        color,
+        label: null,
+        labelX: 0,
+        labelY: 0,
+      });
+    }
+  } else {
+    boxes.push(islandBox(20, BUS_Y - 55, 305, 110));
   }
 
   // Források (inverter + napelem + akku) -----------------------------------
