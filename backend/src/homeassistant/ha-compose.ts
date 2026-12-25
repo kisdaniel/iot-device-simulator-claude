@@ -1,6 +1,8 @@
 import {
   type ComposeOptions,
   DEFAULT_COMPOSE_OPTIONS,
+  ENERGY_MONITOR_CONFIG_PATH,
+  ENERGY_MONITOR_DATA_DIR,
   HOMEASSISTANT_CONFIG_PATH,
   HOMEASSISTANT_DATA_DIR,
   type HomeAssistantComposeResult,
@@ -250,6 +252,14 @@ export function buildHomeAssistantCompose(
       brokerDependency,
     );
   }
+  if (options.energyMonitor?.enabled) {
+    services['energy-monitor'] = energyMonitorService(
+      options,
+      broker,
+      tz,
+      brokerDependency,
+    );
+  }
 
   const configs: Record<string, { content: string }> = {
     homeassistant_configuration: { content: literal(HA_CONFIGURATION) },
@@ -320,6 +330,15 @@ function setupService(options: ComposeOptions): Record<string, unknown> {
       );
     }
     volumes.push(`./${SIMULATOR_DATA_DIR}:/simulator`);
+  }
+  if (options.energyMonitor?.enabled) {
+    script.push(
+      'mkdir -p /energy-monitor/config /energy-monitor/data',
+      `chown -R ${CONTAINER_UID} /energy-monitor/data`,
+      // Csak figyelmeztet: a hiányzó konfiguráció az energiamonitort állítja meg.
+      `[ -f /energy-monitor/config/energy.yaml ] || echo "Figyelem: hiányzik a ${ENERGY_MONITOR_CONFIG_PATH}; az energiamonitor enélkül nem indul el." >&2`,
+    );
+    volumes.push(`./${ENERGY_MONITOR_DATA_DIR}:/energy-monitor`);
   }
   return {
     image: HOMEASSISTANT_IMAGE,
@@ -416,6 +435,49 @@ function simulatorService(
   };
 }
 
+/**
+ * Az energiamonitor (a repó energy-monitor alkalmazása): a generált energy.yaml-t a
+ * /config mappából olvassa, az energiaösszesítést a /data mappába írja. A brokert az
+ * MQTT_URL (és jelszavas védelemnél az MQTT_USERNAME, MQTT_PASSWORD) adja, így a
+ * fájlbeli mqtt.url mindegy. A szimulált Fronius Solar API-t a szimulátoron éri el.
+ */
+function energyMonitorService(
+  options: ComposeOptions,
+  broker: ClientBroker,
+  tz: string,
+  brokerDependency: Record<string, unknown>,
+): Record<string, unknown> {
+  const environment: Record<string, string> = {
+    TZ: tz,
+    ENERGY_CONFIG: '/config/energy.yaml',
+    DATA_DIR: '/data',
+    MQTT_URL: literal(`mqtt://${broker.host}:${broker.port}`),
+  };
+  if (broker.username) environment.MQTT_USERNAME = literal(broker.username);
+  if (broker.password) environment.MQTT_PASSWORD = literal(broker.password);
+  // A gépen futó szimulátort vagy külső brokert a host.docker.internal név éri el.
+  const needsHost = broker.external || !options.simulator.enabled;
+  return {
+    image: literal(options.energyMonitor!.image),
+    pull_policy: 'never',
+    restart: 'unless-stopped',
+    depends_on: {
+      setup: { condition: 'service_completed_successfully' },
+      ...brokerDependency,
+      ...(options.simulator.enabled
+        ? { simulator: { condition: 'service_started' } }
+        : {}),
+    },
+    ports: ['${ENERGY_MONITOR_PORT:-3100}:3100'],
+    environment,
+    ...(needsHost ? { extra_hosts: HOST_GATEWAY } : {}),
+    volumes: [
+      `./${ENERGY_MONITOR_DATA_DIR}/config:/config:ro`,
+      `./${ENERGY_MONITOR_DATA_DIR}/data:/data`,
+    ],
+  };
+}
+
 function header(
   options: ComposeOptions,
   broker: ClientBroker,
@@ -426,6 +488,7 @@ function header(
     ...(options.mosquitto.enabled ? ['Mosquitto MQTT-broker'] : []),
     ...(options.nodeRed.enabled ? ['Node-RED'] : []),
     ...(options.simulator.enabled ? ['maga a szimulátor'] : []),
+    ...(options.energyMonitor?.enabled ? ['az energiamonitor'] : []),
   ];
   const list =
     names.length > 1
@@ -451,6 +514,12 @@ function header(
           `#   ${SIMULATOR_DATA_DIR}/              a szimulátor adatbázisa${options.simulator.seedDevices ? `; ide: ${SIMULATOR_SEED_PATH} a kezdő eszközlista` : ''}`,
         ]
       : []),
+    ...(options.energyMonitor?.enabled
+      ? [
+          `#   ${ENERGY_MONITOR_CONFIG_PATH}   a szimulátorból generált energiamonitor-konfiguráció`,
+          `#   ${ENERGY_MONITOR_DATA_DIR}/data/   az energiamonitor óránkénti összesítése (SQLite)`,
+        ]
+      : []),
   ];
   const integration = broker.username
     ? `broker ${broker.host}, port ${broker.port}, felhasználó ${broker.username} (a jelszó ebben a fájlban)`
@@ -467,6 +536,13 @@ function header(
       ? [
           `#     A szimulátor képének (${options.simulator.image}) a gépen kell lennie; a szimulátor`,
           `#     forrásmappájában: docker build -t ${options.simulator.image} .`,
+        ]
+      : []),
+    ...(options.energyMonitor?.enabled
+      ? [
+          `#     Az energiamonitor konfigurációját (Home Assistant oldal > Energiamonitor) ide: ${ENERGY_MONITOR_CONFIG_PATH}`,
+          `#     A képe (${options.energyMonitor.image}) a szimulátor forrásmappájában:`,
+          `#     docker build -f energy-monitor/Dockerfile -t ${options.energyMonitor.image} .`,
         ]
       : []),
     '#  2. Indítsd el: docker compose up -d',
@@ -487,12 +563,18 @@ function header(
           '#  6. A Node-RED felülete: http://localhost:1880; a brokerhez előre be van állítva.',
         ]
       : []),
+    ...(options.energyMonitor?.enabled
+      ? [
+          '#  7. Az energiamonitor felülete: http://localhost:3100; a brokert a compose adja meg.',
+        ]
+      : []),
   ];
   const ports = [
     ...(options.mosquitto.enabled ? ['MQTT_PORT (1883)'] : []),
     'HA_PORT (8123)',
     ...(options.nodeRed.enabled ? ['NODERED_PORT (1880)'] : []),
     ...(options.simulator.enabled ? ['SIMULATOR_PORT (3000)'] : []),
+    ...(options.energyMonitor?.enabled ? ['ENERGY_MONITOR_PORT (3100)'] : []),
   ];
   return [
     `# Docker Compose az IoT szimulátorhoz: ${list}.`,
@@ -516,6 +598,12 @@ function header(
     '#',
     `# Ha változik az eszközlista, írd felül a ${HOMEASSISTANT_CONFIG_PATH} fájlt, majd:`,
     '#   docker compose restart homeassistant',
+    ...(options.energyMonitor?.enabled
+      ? [
+          `# Az energiamonitornál ugyanígy: írd felül a ${ENERGY_MONITOR_CONFIG_PATH} fájlt, majd`,
+          '#   docker compose restart energy-monitor',
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -546,6 +634,17 @@ function warnings(options: ComposeOptions, broker: ClientBroker): string[] {
     if (options.simulator.seedDevices) {
       result.push(
         `Mentsd a Beállítások oldal exportját ide: ${SIMULATOR_SEED_PATH}; enélkül a szimulátor nem indul el.`,
+      );
+    }
+  }
+  if (options.energyMonitor?.enabled) {
+    result.push(
+      `Az energiamonitor képét (${options.energyMonitor.image}) a compose nem tölti le: a szimulátor forrásmappájában építsd meg (docker build -f energy-monitor/Dockerfile -t ${options.energyMonitor.image} .).`,
+      `Mentsd az energiamonitor-konfigurációt ide: ${ENERGY_MONITOR_CONFIG_PATH}; enélkül az energiamonitor nem indul el.`,
+    );
+    if (!options.simulator.enabled) {
+      result.push(
+        'A szimulátor nincs a compose-ban: az energiamonitor a szimulált Fronius Solar API-t a gépen futó szimulátoron éri el (http://host.docker.internal:3000); a konfigurációt ehhez a címhez generáld.',
       );
     }
   }
