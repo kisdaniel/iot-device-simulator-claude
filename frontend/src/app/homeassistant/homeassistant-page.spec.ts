@@ -57,6 +57,31 @@ describe('HomeAssistantPage', () => {
   };
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  const energyResult = {
+    yaml: 'mqtt:\n  url: mqtt://mosquitto:1883\n',
+    meters: [
+      {
+        key: 'a1:0',
+        id: 'bojler',
+        name: 'Bojler',
+        role: 'consumer',
+        type: 'shelly-gen2',
+        phases: 1,
+        phase: 'L1',
+      },
+    ],
+    gridCandidates: [],
+    gridId: null,
+    warnings: ['Nincs hálózati mérő.'],
+  };
+
+  /** Az energiamonitor-konfiguráció függő kérései; az utolsó törzsét adja. */
+  function flushEnergy(): Record<string, unknown> | undefined {
+    const requests = http.match('/api/energy-monitor/config');
+    requests.forEach((r) => r.flush(energyResult));
+    return requests.at(-1)?.request.body;
+  }
+
   /** Kiszolgálja az induló kéréseket: eszközök, broker, konfiguráció, alap-compose. */
   async function start(devices = [device('a1', 'Bojler'), device('b2', 'Lámpa')]) {
     const fixture = TestBed.createComponent(HomeAssistantPage);
@@ -67,8 +92,10 @@ describe('HomeAssistantPage', () => {
       .flush(result(devices.length));
     await fixture.whenStable();
     // Az űrlap az előnézettel együtt jelenik meg, és előtölti a külső broker mezőit.
-    http.expectOne('/api/broker').flush(broker);
+    // A compose űrlapja és az energiamonitor fül is lekéri a brokerbeállítást.
+    http.match('/api/broker').forEach((r) => r.flush(broker));
     await sleep(COMPOSE_DEBOUNCE_MS + 50);
+    flushEnergy();
     const compose = http.expectOne('/api/homeassistant/compose');
     expect(compose.request.method).toBe('POST');
     expect(compose.request.body).toEqual(DEFAULT_COMPOSE_OPTIONS);
@@ -98,6 +125,8 @@ describe('HomeAssistantPage', () => {
     http.expectNone('/api/homeassistant/config');
     expect(element.querySelector('pre')).toBeNull();
     expect(element.textContent).toContain('Válassz ki legalább egy eszközt.');
+    await sleep(COMPOSE_DEBOUNCE_MS + 50);
+    flushEnergy();
     http.verify();
   });
 
@@ -160,6 +189,49 @@ describe('HomeAssistantPage', () => {
     element.querySelectorAll<HTMLButtonElement>('.nav-link')[1].click();
     await fixture.whenStable();
     expect(element.querySelector<HTMLInputElement>('#composeAuthPassword')!.value).toBe('titok');
+    flushEnergy();
+    http.verify();
+  });
+
+  it('az energiamonitor fül a compose brokerével generál, a fázis és a cél állítható', async () => {
+    const { fixture, element } = await start();
+    element.querySelector<HTMLButtonElement>('[data-testid="energy-tab"]')!.click();
+    await fixture.whenStable();
+    expect(element.querySelector('pre')?.textContent).toContain('mqtt://mosquitto:1883');
+    expect(element.querySelector('[data-testid="save-hint"]')?.textContent).toContain(
+      'energy-monitor/config/energy.yaml',
+    );
+    expect(element.querySelector('[data-testid="warnings"]')?.textContent).toContain(
+      'Nincs hálózati mérő.',
+    );
+
+    const phase = element.querySelector<HTMLSelectElement>('[aria-label="Bojler fázisa"]')!;
+    phase.value = 'L3';
+    phase.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    await sleep(COMPOSE_DEBOUNCE_MS + 50);
+    expect(flushEnergy()).toMatchObject({
+      phases: { 'a1:0': 'L3' },
+      mqtt: { url: 'mqtt://mosquitto:1883', username: null },
+      simulatorUrl: 'http://host.docker.internal:3000',
+    });
+
+    const target = element.querySelector<HTMLSelectElement>('#energyTarget')!;
+    target.value = 'standalone';
+    target.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    await sleep(COMPOSE_DEBOUNCE_MS + 50);
+    expect(flushEnergy()).toMatchObject({
+      mqtt: { url: 'mqtt://localhost:1883' },
+      simulatorUrl: location.origin,
+    });
+
+    URL.createObjectURL = () => 'blob:teszt';
+    URL.revokeObjectURL = () => undefined;
+    element.querySelector<HTMLButtonElement>('button[data-testid="download"]')!.click();
+    const file = http.expectOne('/api/energy-monitor/energy.yaml');
+    expect(file.request.method).toBe('POST');
+    file.flush(new Blob(['mqtt: {}']));
     http.verify();
   });
 });
