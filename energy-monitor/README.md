@@ -23,7 +23,7 @@ ENERGY_CONFIG=../config/energy.mock.yaml \
 npm run start:energy-frontend                 # 3. terminál: http://localhost:4300
 ```
 
-A szimulátorral is használható: a szimulátorban felvett Shelly 1PM/2PM eszközök ugyanazokat az üzeneteket küldik, mint a valódiak. A topic-előtagjukat kell beírni a konfigurációba.
+A szimulátorral is használható: a szimulátorban felvett Shelly 1PM/2PM, Shelly 3EM-63, Tasmota és Fronius GEN24 (Smart Meterrel) eszközök ugyanazokat az üzeneteket, ill. Solar API-válaszokat adják, mint a valódiak. A konfigurációt a szimulátor maga generálja: Home Assistant oldal > Energiamonitor fül (`POST /api/energy-monitor/config`); a szimulátor generált `docker-compose.yml`-jébe az energiamonitor szolgáltatásként is kérhető.
 
 ## Jelszóvédelem
 

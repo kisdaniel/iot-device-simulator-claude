@@ -556,6 +556,7 @@ A protokollismeret a profilokban van, minden más réteg protokollfüggetlen: ú
 | `EventsModule` | Belső eseménybusz (RxJS `Subject`) és az SSE végpont |
 | `HomeAssistantModule` | Home Assistant MQTT-konfiguráció generálása a futó eszközök állapotából (lásd lent) |
 | `ConfigIoModule` | JSON konfiguráció exportja és importja, az indításkori betöltés (`CONFIG_FILE`) |
+| `EnergyMonitorModule` | Az energiamonitor `energy.yaml`-jének generálása a futó eszközökből |
 | `FroniusModule` | A Fronius Solar API kiszolgálása a futó Fronius eszközökből (`solar-api.ts`: tiszta válaszépítők) |
 | `SwitchGroupsModule` | Kapcsolócsoportok REST kontrollere és szabályai: MQTT-név képzése és egyedisége, tagok ellenőrzése, megszűnt tagok eltakarítása |
 
@@ -606,6 +607,7 @@ interface ProfileContext {
 | `BrokerSettingsComponent` | Brokerűrlap és kapcsolatteszt |
 | `ConfigTransfer` | A Beállítások oldalon: export (állapottal vagy anélkül), import fájlválasztással, móddal (összefésülés vagy csere), előnézettel és mezőszintű hibalistával |
 | `GroupList`, `GroupForm` | Csoportlista szerkesztés és törlés gombokkal, alul középen „Új csoport”; űrlap a megnevezéssel, az MQTT-csoportnévvel (a képzett név előnézetével) és a tagok listájával (hozzáadás legördülőből, eltávolítás) |
+| `HomeAssistantPage` (Energiamonitor fül) | Cél (compose vagy önálló), hálózati mérő, mérőnkénti fázis; előnézet, másolás, letöltés (POST) |
 | `HomeAssistantPage` | Eszközválasztás, YAML-előnézet, másolás és letöltés; minden változásra újra lekéri a konfigurációt |
 
 A kapcsoló a felületen nem optimista: a kattintás REST-hívást indít, és a megjelenített állapot a visszajövő `device.updated` eseményből változik. Így a felület mindig azt mutatja, amit az eszköz ténylegesen közzétett.
@@ -796,6 +798,7 @@ A sablonok hiányzó kulcsnál üres szöveget adnak, mert ugyanazon a topicon m
 | Szolgáltatás | Kép | Port | Mappák és konfiguráció |
 | --- | --- | --- | --- |
 | `setup` | `ghcr.io/home-assistant/home-assistant:stable` | – | Egyszer fut minden indításkor (`restart: no`): létrehozza a Home Assistant (és ha kell, a Node-RED és a szimulátor) mappáit és hiányzó kezdő fájljait a beágyazott (`configs.content`) tartalomból. Meglévő fájlt nem ír felül, így a kézi módosítások megmaradnak. A Node-RED és a szimulátor mappáját az 1000-es felhasználónak adja. A Home Assistant képét használja, hogy ne kelljen további képet letölteni |
+| `energy-monitor` | `energy-monitor:latest` (állítható, `pull_policy: never`) | `${ENERGY_MONITOR_PORT:-3100}:3100` | Csak kérésre. `./energy-monitor/config` a `/config` (csak olvasható, benne a generált `energy.yaml`), `./energy-monitor/data` a `/data` (óránkénti összesítés, SQLite). `ENERGY_CONFIG=/config/energy.yaml`, `MQTT_URL` a compose brokere, jelszavas védelemnél `MQTT_USERNAME` és `MQTT_PASSWORD`. A `setup`, a broker és (ha van) a szimulátor után indul; külső brokernél vagy szimulátor nélkül `host.docker.internal:host-gateway`. A `setup` létrehozza a mappákat, a `data` mappát az 1000-es felhasználónak adja, és figyelmeztet, ha hiányzik az `energy.yaml` |
 | `mosquitto-setup` | `eclipse-mosquitto:2` | – | Egyszer fut minden indításkor: a `mosquitto.conf`-ot (és jelszavas védelemnél a jelszófájlt) a compose alapján újraírja, majd a `/mosquitto` mappát a `mosquitto` felhasználónak adja |
 | `mosquitto` | `eclipse-mosquitto:2` | `${MQTT_PORT:-1883}:1883` | `./mosquitto/config` és `./mosquitto/data`; névtelen kapcsolódás vagy jelszavas védelem, perzisztencia. A `mosquitto-setup` sikeres lefutása után indul |
 | `homeassistant` | `ghcr.io/home-assistant/home-assistant:stable` | `${HA_PORT:-8123}:8123` | `./homeassistant` a `/config`; `TZ` a szerver időzónája, felülírható. A `setup` után és a broker indulása után indul |
@@ -819,6 +822,10 @@ interface ComposeOptions {
     enabled: boolean;                       // alapból false
     image: string;                          // alapból 'iot-device-simulator:latest'
     seedDevices: boolean;                   // első induláskor a mostani eszközlista (CONFIG_FILE)
+  };
+  energyMonitor?: {
+    enabled: boolean;                       // alapból false
+    image: string;                          // alapból 'energy-monitor:latest'
   };
 }
 ```
@@ -874,6 +881,30 @@ A válasz `warnings` listája jelzi, hogy ha ugyanazon a gépen a szimulátor sa
 
 Az ellenőrzés eredménye (a generált compose előkészítő lépéseit helyben futtatva, valódi Mosquitto 2.0, Node-RED 5.0, Home Assistant 2026.2 és a szimulátor a compose környezeti változóival): a jelszavas broker a névtelen és a rossz jelszavas kapcsolódást elutasította, a megadott felhasználót elfogadta (`$`-t és idézőjelet tartalmazó jelszóval is); a szimulátor a kezdő eszközlistából létrehozta az eszközöket és kapcsolódott; a Node-RED példafolyama megkapta a szimulátor üzeneteit; a Home Assistant MQTT-integrációja a felhasználóval kapcsolódott, és a kapcsolások és mért értékek megjelentek. A három változat (teljes, külső broker, minimális) a `docker compose config` szerint érvényes. Konténerben nem futott, mert a fejlesztői környezetből a Docker-registry nem érhető el.
 
+### Energiamonitor-konfiguráció
+
+A `buildEnergyMonitorConfig` (`backend/src/energy-monitor/`) a futó eszközökből a repó energiamonitorának `energy.yaml`-jét állítja elő; a mezők az energiamonitor konfigurációs formátumát követik (`energy-monitor/README.md`, „Konfiguráció”).
+
+| Szimulált eszköz | Energiamonitor-mérő |
+| --- | --- |
+| Fronius GEN24 | forrás: `fronius-gen24`, `host: <szimulátor>/api/fronius/<deviceId>`, `deviceId: <inverterDeviceId>`, `pollIntervalMs: 2000`, `timeoutMs: 1500`, háromfázisúnál `phaseWeightsIntervalMs: 20000`, egyfázisúnál `phase` |
+| Fronius Smart Meter (ha ez a hálózati mérő) | hálózat: `fronius-meter`, ugyanazzal a `host`-tal, `deviceId: <meterDeviceId>`; ha nem ez a hálózati mérő, kimarad (az energiamonitor csak hálózati mérőként ismeri), figyelmeztetéssel |
+| Shelly 3EM-63 | hálózat vagy fogyasztó: `shelly-3em-gen3`, `topicPrefix`, `profile` (`triphase`/`monophase`), `phases: 3` |
+| Shelly 1PM/2PM | fogyasztó kimenetenként: `shelly-gen2`, `component: switch:N`, `phases: 1`, `phase` (alap: L1) |
+| Tasmota mérővel | hálózat vagy fogyasztó: `tasmota`, `topic`, `fullTopic`, `phases: 1`, `phase`; az egyetlen `ENERGY` blokk az egész eszközt méri. Mérő nélkül kimarad |
+
+- **Azonosítók.** A névből képzett, ékezet nélküli `[a-z0-9-]` azonosító, ütközéskor `-2`, `-3` utótaggal; a `rest` és a `house` foglalt.
+- **Hálózati mérő.** `gridId` elhagyva: az első Fronius Smart Meter, majd az első 3EM-63; `null`: nincs (szigetüzem, figyelmeztetéssel). Jelöltek: Fronius mérővel, 3EM-63, mérős Tasmota.
+- **Fejléc és alapértékek.** `mqtt` (`url`, `username`, `clientId: energy-monitor`; a jelszó soha nincs benne), `shellyPollIntervalMs: 15000`, `tasmotaPollIntervalMs: 10000`, `energy: { enabled: true, timeZone }` (a szerver `TZ`-je). A lekapcsolt eszköz benne marad, figyelmeztetéssel.
+- **Cél.** A felület adja a brokert és a szimulátor címét: compose-hoz `mqtt://mosquitto:1883` (vagy a külső broker) és `http://simulator:3000` (szimulátor nélkül `http://host.docker.internal:3000`); önállóan a szimulátor brokerbeállítása és a böngésző által látott cím. A compose-ban a broker címét úgyis az `MQTT_URL` adja.
+
+| Metódus | Útvonal | Törzs | Leírás |
+| --- | --- | --- | --- |
+| POST | `/api/energy-monitor/config` | `{ ids?, gridId?, phases?, mqtt: { url, username? }, simulatorUrl }` | `{ yaml, meters: [{ key, id, name, role, type, phases, phase }], gridCandidates, gridId, warnings }` |
+| POST | `/api/energy-monitor/energy.yaml` | mint fent | A YAML letölthető fájlként |
+
+A generált konfigurációt valódi energiamonitor-példánnyal ellenőriztük a szimulátoron: Fronius Smart Meter (hálózat), GEN24 (forrás), 3EM-63 és Shelly 1PM (fogyasztók, az 1PM L2 fázisra állítva) mind elérhetőként, a beállított értékekkel jelent meg.
+
 ### Tesztelés
 
 | Szint | Mit ellenőriz | Eszköz |
@@ -893,7 +924,7 @@ A protokolltesztekhez szükséges referenciaforgalmat egy valódi Plus 1PM, egy 
 4. **Mérési modell.** Fogyasztásmérés Shelly eszközön, percenkénti `aenergy`, mérővezérlő a felületen.
 5. **Add-on.** `temperature:<id>` komponensek, `Temperature.GetStatus`, hőmérővezérlő.
 6. **Tasmota.** `POWER`, `STATE`, `SENSOR`, `STATUS`, `TelePeriod`, több relé, DS18B20 hőmérők, discovery.
-7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok, Shelly 3EM-63T Gen3 energiamérő, Fronius GEN24 inverter Smart Meterrel (Solar API, HTTP).
+7. **Kiegészítők.** Üzenetnapló, JSON import és export, kiesés szimulációja, `toggle_after`, szenzorhiba, Home Assistant konfiguráció és docker-compose generálása, a compose beállításai (Mosquitto jelszavas védelemmel vagy külső broker, Node-RED, a szimulátor maga), kapcsolócsoportok, Shelly 3EM-63T Gen3 energiamérő, Fronius GEN24 inverter Smart Meterrel (Solar API, HTTP), energiamonitor-konfiguráció és -szolgáltatás a compose-ban.
 8. **Lezárás.** Protokolltesztek valós forgalom alapján, végponti próba, README.
 
 ## Verziókezelés és commit-szabályok
