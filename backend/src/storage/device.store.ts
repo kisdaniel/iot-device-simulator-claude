@@ -69,7 +69,7 @@ export class DeviceStore {
 
   /** A kapcsolók és a hőmérők pillanatnyi állapota (kimenet, mérő, hőmérséklet). */
   async saveState(device: Device): Promise<void> {
-    if (device.channels) {
+    if (device.channels || device.inverter) {
       await this.devices.update(
         { id: device.id },
         { state: stateColumn(device) },

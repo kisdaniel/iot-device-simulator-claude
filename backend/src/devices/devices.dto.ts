@@ -1,6 +1,9 @@
 import {
   CHANNEL_POWER_MAX,
   type DeviceType,
+  FRONIUS_DEVICE_ID_PATTERN,
+  INVERTER_BATTERY_MAX,
+  INVERTER_PV_MAX,
   SHELLY_ADDON_MAX_SENSORS,
   SHELLY_EM_PROFILES,
   type ShellyEmProfile,
@@ -19,6 +22,9 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsDefined,
   IsIn,
@@ -115,7 +121,58 @@ export class CreateShellyDto {
 export const DEVICE_TYPES: readonly DeviceType[] = [
   ...SHELLY_DEVICE_TYPES,
   'tasmota',
+  'fronius-gen24',
 ];
+
+export const FRONIUS_DEVICE_ID_MESSAGE =
+  'a Fronius azonosító kisbetűkből, számokból és kötőjelből áll (legfeljebb 63 karakter)';
+
+/** A Fronius módosítható beállításai (az azonosító kivételével). */
+export class UpdateFroniusDto {
+  @ApiPropertyOptional({ enum: [1, 3], description: 'Symo: 3, Primo: 1' })
+  @IsOptional()
+  @IsIn([1, 3], { message: 'a fázisszám 1 vagy 3 lehet' })
+  phases?: 1 | 3;
+
+  @ApiPropertyOptional({
+    description: 'A Solar API-beli inverterazonosító',
+    example: 1,
+  })
+  @IsOptional()
+  @IsInt({ message: 'az inverterazonosító egész szám' })
+  @Min(0)
+  @Max(99)
+  inverterDeviceId?: number;
+
+  @ApiPropertyOptional({ description: 'Smart Meter a betáplálási ponton' })
+  @IsOptional()
+  @IsBoolean()
+  hasMeter?: boolean;
+
+  @ApiPropertyOptional({ description: 'A Smart Meter azonosítója', example: 0 })
+  @IsOptional()
+  @IsInt({ message: 'a mérőazonosító egész szám' })
+  @Min(0)
+  @Max(99)
+  meterDeviceId?: number;
+
+  @ApiPropertyOptional({ description: 'Akkumulátor (GEN24 Plus)' })
+  @IsOptional()
+  @IsBoolean()
+  hasBattery?: boolean;
+}
+
+export class CreateFroniusDto extends UpdateFroniusDto {
+  @ApiPropertyOptional({
+    description:
+      'Az útvonal-azonosító (/api/fronius/<deviceId>); elhagyva gen24-<6 hex jegy>',
+    example: 'gen24-a1b2c3',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(FRONIUS_DEVICE_ID_PATTERN, { message: FRONIUS_DEVICE_ID_MESSAGE })
+  deviceId?: string;
+}
 
 /** Tasmota topic és csoporttopic: perjel, helyettesítő és szóköz nélkül. */
 export const TASMOTA_TOPIC = /^[^\s#+/]+$/;
@@ -247,7 +304,9 @@ export class CreateDeviceDto {
     type: CreateShellyDto,
     description: 'Shelly típusnál kötelező',
   })
-  @ValidateIf((o: CreateDeviceDto) => o.type !== 'tasmota')
+  @ValidateIf(
+    (o: CreateDeviceDto) => o.type !== 'tasmota' && o.type !== 'fronius-gen24',
+  )
   @IsDefined({ message: 'a shelly beállítás kötelező' })
   @ValidateNested()
   @Type(() => CreateShellyDto)
@@ -262,6 +321,15 @@ export class CreateDeviceDto {
   @ValidateNested()
   @Type(() => CreateTasmotaDto)
   tasmota?: CreateTasmotaDto;
+
+  @ApiPropertyOptional({
+    type: CreateFroniusDto,
+    description: 'Fronius GEN24 esetén; elhagyva alapértékek',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateFroniusDto)
+  fronius?: CreateFroniusDto;
 }
 
 export class UpdateShellyDto {
@@ -331,6 +399,12 @@ export class UpdateDeviceDto {
   @ValidateNested()
   @Type(() => UpdateTasmotaDto)
   tasmota?: UpdateTasmotaDto;
+
+  @ApiPropertyOptional({ type: UpdateFroniusDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => UpdateFroniusDto)
+  fronius?: UpdateFroniusDto;
 }
 
 export class SetSwitchDto {
@@ -469,4 +543,54 @@ export class SetChannelDto {
   @Min(0)
   @Max(1e12)
   energyExportWh?: number;
+}
+
+/** Az inverter (Fronius GEN24) állítható mezői; csak a megadottak változnak. */
+export class SetInverterDto {
+  @ApiPropertyOptional({ description: 'W, napelemes termelés', example: 2150 })
+  @IsOptional()
+  @IsNumber({}, { message: 'a napelem teljesítménye szám (W)' })
+  @Min(0)
+  @Max(INVERTER_PV_MAX)
+  pvPower?: number;
+
+  @ApiPropertyOptional({
+    description: 'W, akkumulátor: + kisütés, − töltés',
+    example: -250,
+  })
+  @IsOptional()
+  @IsNumber({}, { message: 'az akkumulátor teljesítménye szám (W)' })
+  @Min(-INVERTER_BATTERY_MAX)
+  @Max(INVERTER_BATTERY_MAX)
+  batteryPower?: number;
+
+  @ApiPropertyOptional({ description: '%, töltöttség', example: 76.5 })
+  @IsOptional()
+  @IsNumber({}, { message: 'a töltöttség szám (%)' })
+  @Min(0)
+  @Max(100)
+  soc?: number;
+
+  @ApiPropertyOptional({
+    type: [Number],
+    description: 'V, az L1, L2, L3 fázisfeszültség',
+    example: [235.7, 241.5, 235.8],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(3)
+  @IsNumber({}, { each: true, message: 'a feszültség szám (V)' })
+  @Min(0, { each: true })
+  @Max(300, { each: true })
+  voltages?: [number, number, number];
+
+  @ApiPropertyOptional({
+    description: 'Wh, a leadott energia (E_Total) új értéke',
+  })
+  @IsOptional()
+  @IsNumber({}, { message: 'a számláló értéke szám (Wh)' })
+  @Min(0)
+  @Max(1e12)
+  energyTotalWh?: number;
 }

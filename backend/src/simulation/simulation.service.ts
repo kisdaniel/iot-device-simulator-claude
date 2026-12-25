@@ -15,6 +15,7 @@ import { DeviceStore } from '../storage/device.store.js';
 import type {
   ChangeSource,
   ChannelPatch,
+  InverterPatch,
   MeterPatch,
   SensorPatch,
 } from './device-profile.js';
@@ -66,6 +67,7 @@ export class SimulationService
         if (state.meter) state.meter.energyUpdatedAt = now;
       }
       for (const state of device.channels ?? []) state.energyUpdatedAt = now;
+      if (device.inverter) device.inverter.energyUpdatedAt = now;
       this.load(device);
     }
     // Egyetlen közös óra hívja az összes eszközt, nincs eszközönkénti időzítő.
@@ -140,6 +142,9 @@ export class SimulationService
       switchLayout(current.device) !== switchLayout(device) ||
       // A 3EM-63 profilváltása (triphase ↔ monophase) más komponenseket ad.
       current.device.shelly?.emProfile !== device.shelly?.emProfile ||
+      // A Fronius fázisszáma, mérője vagy akkuja más válaszokat ad.
+      JSON.stringify(current.device.fronius) !==
+        JSON.stringify(device.fronius) ||
       JSON.stringify(profile.subscriptions(current.device)) !==
         JSON.stringify(profile.subscriptions(device));
 
@@ -237,6 +242,22 @@ export class SimulationService
     const device = this.require(id);
     device.resetChannelEnergy(index);
     return this.view(device);
+  }
+
+  setInverter(id: string, patch: InverterPatch): DeviceView {
+    const device = this.require(id);
+    device.setInverter(patch);
+    return this.view(device);
+  }
+
+  /** A futó eszköz (pl. a Fronius HTTP-kiszolgálónak); nincs ilyen: undefined. */
+  running(id: string): SimulatedDevice | undefined {
+    return this.devices.get(id);
+  }
+
+  /** A futó eszközök (pl. Fronius útvonal-azonosító szerinti kereséshez). */
+  runningDevices(): SimulatedDevice[] {
+    return [...this.devices.values()];
   }
 
   setSensor(id: string, index: number, patch: SensorPatch): DeviceView {
