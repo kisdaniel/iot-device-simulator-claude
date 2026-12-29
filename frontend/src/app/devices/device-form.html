@@ -59,6 +59,21 @@
                 <div class="invalid-feedback">A név kötelező, legfeljebb 64 karakter.</div>
               </div>
 
+              @if (singlePhase()) {
+                <div class="col-sm-6">
+                  <label for="phase" class="form-label">Fázis</label>
+                  <select id="phase" class="form-select" formControlName="phase">
+                    @for (p of phaseIds; track p) {
+                      <option [value]="p">{{ p }}</option>
+                    }
+                  </select>
+                  <div class="form-text">
+                    A ház melyik fázisára kötött; az energiamonitor-konfiguráció ezt veszi
+                    alapértelmezettnek.
+                  </div>
+                </div>
+              }
+
               @if (!isFronius()) {
                 <div class="col-sm-6">
                   <label for="mac" class="form-label">MAC-cím</label>

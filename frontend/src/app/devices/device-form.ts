@@ -11,6 +11,9 @@ import {
   froniusBasePath,
   isEnergyMeterType,
   isShellyType,
+  isSinglePhaseDevice,
+  PHASE_IDS,
+  type PhaseId,
   SHELLY_ADDON_MAX_SENSORS,
   SHELLY_CHANNEL_COUNT,
   SHELLY_MODELS,
@@ -75,6 +78,7 @@ export class DeviceForm {
     name: ['', [Validators.required, Validators.maxLength(64)]],
     mac: [randomMac(), [Validators.required, Validators.pattern(MAC)]],
     enabled: [true],
+    phase: ['L1' as PhaseId],
     shelly: this.fb.nonNullable.group({
       generation: [3 as ShellyGeneration],
       topicPrefix: ['', [Validators.maxLength(128), Validators.pattern(TOPIC_PREFIX)]],
@@ -137,6 +141,14 @@ export class DeviceForm {
   );
   protected readonly isTasmota = computed(() => this.raw().type === 'tasmota');
   protected readonly isFronius = computed(() => this.raw().type === 'fronius-gen24');
+  /** Egyfázisú-e a választott típus (a fázis csak ilyenkor adható meg). */
+  protected readonly singlePhase = computed(() =>
+    isSinglePhaseDevice({
+      type: this.raw().type,
+      fronius: { ...this.raw().fronius, phases: Number(this.raw().fronius.phases) as 1 | 3 },
+    }),
+  );
+  protected readonly phaseIds = PHASE_IDS;
   protected readonly isShelly = computed(() => isShellyType(this.raw().type));
   /** A Solar API teljes címe a böngésző szerint (a szimulátor ugyanezen a címen fut élesben). */
   protected readonly froniusUrl = computed(
@@ -361,9 +373,11 @@ export class DeviceForm {
       return;
     }
     const id = this.id();
+    // Egyfázisú eszköznél a fázis is megy; háromfázisúnál nem adható meg.
+    const phase = this.singlePhase() ? { phase: this.form.controls.phase.value } : {};
     const request = id
-      ? this.api.updateDevice(id, this.updateRequest())
-      : this.api.createDevice(this.createRequest());
+      ? this.api.updateDevice(id, { ...this.updateRequest(), ...phase })
+      : this.api.createDevice({ ...this.createRequest(), ...phase });
 
     this.busy.set(true);
     this.error.set(null);
@@ -461,7 +475,12 @@ export class DeviceForm {
   }
 
   private fill(device: Device): void {
-    const common = { type: device.type, name: device.name, enabled: device.enabled };
+    const common = {
+      type: device.type,
+      name: device.name,
+      enabled: device.enabled,
+      phase: device.phase ?? 'L1',
+    };
     if (device.fronius) {
       this.form.patchValue({ ...common, fronius: { ...device.fronius } });
       this.form.controls.fronius.controls.deviceId.disable();

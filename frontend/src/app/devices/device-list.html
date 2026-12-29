@@ -74,6 +74,12 @@
             </div>
             <p class="card-subtitle text-secondary small mb-3">
               {{ typeLabel(device) }} · <code>{{ identity(device) }}</code>
+              @if (device.phase) {
+                ·
+                <span class="badge text-bg-light border" title="Fázis" data-testid="phase">{{
+                  device.phase
+                }}</span>
+              }
             </p>
 
             <ul class="list-unstyled mb-0">

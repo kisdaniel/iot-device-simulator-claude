@@ -52,6 +52,12 @@
   </div>
   <p class="text-secondary mb-4">
     {{ typeLabel(d) }} · <code>{{ identity(d) }}</code>
+    @if (d.phase) {
+      ·
+      <span class="badge text-bg-light border" title="Fázis" data-testid="phase">{{
+        d.phase
+      }}</span>
+    }
   </p>
 
   @if (error(); as message) {
