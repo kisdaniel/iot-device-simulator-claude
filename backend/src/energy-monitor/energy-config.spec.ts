@@ -201,6 +201,30 @@ describe('energiamonitor-konfiguráció', () => {
     expect(island.warnings.some((w) => w.includes('szigetüzem'))).toBe(true);
   });
 
+  it('alapból az eszköznél elmentett fázist használja, a felületi választás felülírja', () => {
+    const phased = devices.map((d) =>
+      d.id === 'sw' ? { ...d, phase: 'L3' as const } : d,
+    );
+    const config = parse(
+      buildEnergyMonitorConfig(phased, options, 'UTC', now).yaml,
+    );
+    const sw = config.consumers.filter((c: any) => c.type === 'shelly-gen2');
+    expect(sw.map((c: any) => c.phase)).toEqual(['L3', 'L3']);
+    const overridden = parse(
+      buildEnergyMonitorConfig(
+        phased,
+        { ...options, phases: { 'sw:0': 'L1' } },
+        'UTC',
+        now,
+      ).yaml,
+    );
+    expect(
+      overridden.consumers
+        .filter((c: any) => c.type === 'shelly-gen2')
+        .map((c: any) => c.phase),
+    ).toEqual(['L1', 'L3']);
+  });
+
   it('a kiválasztott eszközökre szűr, és felhasználónévnél jelzi a jelszó helyét', () => {
     const result = buildEnergyMonitorConfig(
       devices,

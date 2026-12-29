@@ -157,6 +157,7 @@ export class SimulationService
       name: device.name,
       shelly: device.shelly,
       tasmota: device.tasmota,
+      phase: device.phase,
     });
     current.reconfigured(before, false);
     return this.view(current);
