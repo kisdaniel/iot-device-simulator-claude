@@ -54,6 +54,14 @@ export const SHELLY_EM_PROFILES: readonly ShellyEmProfile[] = [
   'monophase',
 ];
 
+/** Egyfázisú-e az eszköz: a 3EM-63 és a háromfázisú Fronius nem. */
+export function isSinglePhaseDevice(
+  device: Pick<Device, 'type' | 'fronius'>,
+): boolean {
+  if (device.type === 'fronius-gen24') return device.fronius?.phases === 1;
+  return !isEnergyMeterType(device.type);
+}
+
 /** A Shelly típusok (MQTT, Gen2+ API). */
 export function isShellyType(type: DeviceType): type is ShellyDeviceType {
   return (SHELLY_DEVICE_TYPES as readonly DeviceType[]).includes(type);
@@ -400,6 +408,12 @@ export interface Device {
   shelly?: ShellyConfig;
   tasmota?: TasmotaConfig;
   fronius?: FroniusConfig;
+  /**
+   * Egyfázisú eszköznél (Shelly 1PM/2PM, Tasmota, egyfázisú Fronius) a ház melyik
+   * fázisára kötött; ez az energiamonitor-konfiguráció alapértelmezett fázisa.
+   * Háromfázisú eszköznél (3EM-63, Symo) hiányzik.
+   */
+  phase?: PhaseId;
   switches: SwitchState[];
   sensors: TemperatureState[];
   /**
@@ -462,6 +476,8 @@ export interface CreateDeviceRequest {
   enabled?: boolean;
   tasmota?: TasmotaSettings;
   fronius?: FroniusSettings;
+  /** Egyfázisú eszköznél a fázis; elhagyva L1. Háromfázisúnál nem adható meg. */
+  phase?: PhaseId;
   shelly?: {
     generation: ShellyGeneration;
     /** 12 hexadecimális jegy; elhagyva véletlenszerű */
@@ -494,6 +510,8 @@ export interface UpdateDeviceRequest {
   tasmota?: Partial<Omit<TasmotaSettings, 'mac'>>;
   /** A fázisszám és a mérő, akkumulátor megléte is állítható; az azonosító nem. */
   fronius?: Partial<Omit<FroniusSettings, 'deviceId'>>;
+  /** Egyfázisú eszköznél a fázis. */
+  phase?: PhaseId;
 }
 
 /** PUT /api/devices/:id/sensors/:index törzse. */
@@ -632,7 +650,7 @@ export interface EnergyMonitorOptions {
   gridId?: string | null;
   /**
    * Egyfázisú mérők fázisa a házban, kulcs: `<eszköz-id>:<kapcsoló sorszáma>`,
-   * Froniusnál `<eszköz-id>:inverter`; elhagyva L1.
+   * Froniusnál `<eszköz-id>:inverter`; elhagyva az eszköznél elmentett fázis (L1).
    */
   phases?: Record<string, PhaseId>;
   /** Az energiamonitor MQTT-brokere (a compose-ban az MQTT_URL felülírja). */
@@ -778,6 +796,8 @@ export interface ConfigFileDevice {
   fronius?: Partial<Omit<FroniusConfig, 'deviceId'>> &
     Pick<FroniusConfig, 'deviceId'>;
   inverter?: Partial<Omit<InverterState, 'energyUpdatedAt'>>;
+  /** Egyfázisú eszköznél a fázis; elhagyva L1. */
+  phase?: PhaseId;
 }
 
 /** Az import és az export közös formátuma. */
