@@ -1,4 +1,4 @@
-import type { DeviceType } from '@iot-sim/shared';
+import type { DeviceType, PhaseId } from '@iot-sim/shared';
 import {
   Column,
   Entity,
@@ -26,6 +26,10 @@ export class DeviceEntity {
   /** ShellyConfig vagy TasmotaConfig JSON-ként */
   @Column({ type: 'text' })
   config: string;
+
+  /** Egyfázisú eszköz fázisa (L1, L2, L3); háromfázisúnál NULL */
+  @Column({ type: 'varchar', length: 2, nullable: true })
+  phase: PhaseId | null;
 
   /** Típusfüggő futási állapot JSON-ként (pl. `{ channels }`); NULL, ha nincs */
   @Column({ type: 'text', nullable: true })

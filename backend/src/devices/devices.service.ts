@@ -6,6 +6,7 @@ import {
   type EnergyChannelState,
   type FroniusConfig,
   isShellyType,
+  isSinglePhaseDevice,
   type MqttLogEntry,
   isEnergyMeterType,
   SHELLY_CHANNEL_COUNT,
@@ -81,6 +82,7 @@ export class DevicesService {
         : dto.type === 'fronius-gen24'
           ? this.newFronius(dto, mac)
           : this.newShelly(dto, mac);
+    applyPhase(device, dto.phase);
     await this.store.insert(device);
     return this.publish(this.simulation.load(device));
   }
@@ -92,6 +94,7 @@ export class DevicesService {
     if (dto.shelly) this.applyShelly(device, dto.shelly);
     if (dto.tasmota) this.applyTasmota(device, dto.tasmota);
     if (dto.fronius) this.applyFronius(device, dto.fronius);
+    applyPhase(device, dto.phase ?? device.phase);
 
     const structure = (d: Device) =>
       JSON.stringify([
@@ -506,6 +509,23 @@ function assertMeterOptions(
       'Mérőprofil csak Shelly 3EM-63-nál adható meg.',
     );
   }
+}
+
+/**
+ * Egyfázisú eszköz fázisa: a megadott, különben a meglévő, végül L1. Háromfázisú
+ * eszközről lekerül; ott megadni hiba.
+ */
+export function applyPhase(device: Device, phase: Device['phase']): void {
+  if (isSinglePhaseDevice(device)) {
+    device.phase = phase ?? device.phase ?? 'L1';
+    return;
+  }
+  if (phase !== undefined && phase !== device.phase) {
+    throw new BadRequestException(
+      'Fázis csak egyfázisú eszköznél adható meg (a Shelly 3EM-63 és a háromfázisú Fronius mindhárom fázist méri).',
+    );
+  }
+  delete device.phase;
 }
 
 /**

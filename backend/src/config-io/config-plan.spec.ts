@@ -12,6 +12,7 @@ function shelly(id = 's1', mac = 'a8032abe54dc'): Device {
     name: 'Bojler',
     type: 'shelly-1pm',
     enabled: true,
+    phase: 'L2',
     shelly: {
       generation: 3,
       deviceId: `shelly1pmg3-${mac}`,
@@ -39,6 +40,7 @@ function tasmota(id = 't1', topic = 'tasmota_BE54DC'): Device {
     name: 'Mosógép',
     type: 'tasmota',
     enabled: true,
+    phase: 'L1',
     tasmota: {
       mac: 'A8032ABE54DC',
       topic,

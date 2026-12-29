@@ -76,6 +76,7 @@ export function toDevice(entity: DeviceEntity): Device {
         tC: s.tc,
         error: s.error,
       })),
+    ...(entity.phase ? { phase: entity.phase } : {}),
     ...(state.channels ? { channels: state.channels } : {}),
     ...(state.inverter ? { inverter: state.inverter } : {}),
   };
@@ -133,7 +134,7 @@ export function deviceColumns(
   device: Device,
 ): Pick<
   DeviceEntity,
-  'name' | 'type' | 'enabled' | 'config' | 'identity' | 'state'
+  'name' | 'type' | 'enabled' | 'config' | 'identity' | 'state' | 'phase'
 > {
   return {
     name: device.name,
@@ -142,5 +143,6 @@ export function deviceColumns(
     config: JSON.stringify(device.tasmota ?? device.fronius ?? device.shelly),
     identity: deviceIdentity(device),
     state: stateColumn(device),
+    phase: device.phase ?? null,
   };
 }

@@ -1,4 +1,6 @@
 import {
+  PHASE_IDS,
+  type PhaseId,
   CHANNEL_POWER_MAX,
   type DeviceType,
   FRONIUS_DEVICE_ID_PATTERN,
@@ -330,6 +332,15 @@ export class CreateDeviceDto {
   @ValidateNested()
   @Type(() => CreateFroniusDto)
   fronius?: CreateFroniusDto;
+
+  @ApiPropertyOptional({
+    enum: PHASE_IDS,
+    description:
+      'Egyfázisú eszköznél a ház fázisa (alap: L1); háromfázisúnál nem adható meg',
+  })
+  @IsOptional()
+  @IsIn(PHASE_IDS, { message: 'a fázis L1, L2 vagy L3 lehet' })
+  phase?: PhaseId;
 }
 
 export class UpdateShellyDto {
@@ -405,6 +416,15 @@ export class UpdateDeviceDto {
   @ValidateNested()
   @Type(() => UpdateFroniusDto)
   fronius?: UpdateFroniusDto;
+
+  @ApiPropertyOptional({
+    enum: PHASE_IDS,
+    description:
+      'Egyfázisú eszköznél a ház fázisa (alap: L1); háromfázisúnál nem adható meg',
+  })
+  @IsOptional()
+  @IsIn(PHASE_IDS, { message: 'a fázis L1, L2 vagy L3 lehet' })
+  phase?: PhaseId;
 }
 
 export class SetSwitchDto {

@@ -1,4 +1,6 @@
 import {
+  PHASE_IDS,
+  type PhaseId,
   CHANNEL_POWER_MAX,
   CONFIG_FILE_VERSION,
   FRONIUS_DEVICE_ID_PATTERN,
@@ -429,6 +431,10 @@ export class ConfigFileDeviceDto {
   @ValidateNested()
   @Type(() => ConfigFileInverterDto)
   inverter?: ConfigFileInverterDto;
+
+  @IsOptional()
+  @IsIn(PHASE_IDS, { message: 'a fázis L1, L2 vagy L3 lehet' })
+  phase?: PhaseId;
 }
 
 export class ConfigFileBrokerDto {

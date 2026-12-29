@@ -82,7 +82,12 @@ export function buildEnergyMonitorConfig(
   const devices = all.filter((d) => !wanted || wanted.has(d.id));
   const warnings: string[] = [];
   const ids = new Ids();
-  const phaseOf = (key: string): PhaseId => options.phases?.[key] ?? 'L1';
+  // A felületen választott fázis, különben az eszköznél elmentett, végül L1.
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const phaseOf = (key: string): PhaseId =>
+    options.phases?.[key] ??
+    byId.get(key.slice(0, key.lastIndexOf(':')))?.phase ??
+    'L1';
   const base = options.simulatorUrl.replace(/\/+$/, '');
 
   const gridDevice =

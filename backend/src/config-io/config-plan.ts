@@ -9,6 +9,7 @@ import {
   type ImportItem,
   type ImportMode,
   isEnergyMeterType,
+  isSinglePhaseDevice,
   type MeterState,
   SHELLY_CHANNEL_COUNT,
   SHELLY_MODELS,
@@ -26,6 +27,7 @@ import {
 import { plainToInstance } from 'class-transformer';
 import { validateSync, type ValidationError } from 'class-validator';
 import {
+  applyPhase,
   froniusChannels,
   normalizeFullTopic,
   resizeSwitches,
@@ -127,6 +129,14 @@ export function planImport(
           ? buildFronius(entry, current, now, fail)
           : buildShelly(entry, current, now, fail);
     if (!device) return;
+    // A fázis a fájlból, különben (egyfázisú eszköznél) a meglévő eszközé, végül L1.
+    if (isSinglePhaseDevice(device)) device.phase = current?.phase;
+    try {
+      applyPhase(device, entry.phase);
+    } catch (err) {
+      fail('phase', (err as Error).message);
+      return;
+    }
     applyState(device, entry, now, fail);
     built.push({ device, index });
   });
@@ -184,6 +194,7 @@ export function exportConfig(
       if (device.shelly) entry.shelly = { ...device.shelly };
       if (device.tasmota) entry.tasmota = { ...device.tasmota };
       if (device.fronius) entry.fronius = { ...device.fronius };
+      if (device.phase) entry.phase = device.phase;
       if (includeState && device.inverter) {
         const { energyUpdatedAt: _updatedAt, ...inverter } = device.inverter;
         entry.inverter = inverter;
@@ -578,6 +589,8 @@ function family(device: { type: string }): 'shelly' | 'tasmota' | 'fronius' {
 function sameDevice(a: Device, b: Device): boolean {
   const normalize = (d: Device) =>
     JSON.stringify({
+      // Elöl, hogy a kulcsok sorrendje ne számítson (a fázis később kerül a tárgyra).
+      phase: d.phase,
       ...d,
       switches: d.switches.map((s) =>
         s.meter ? { ...s, meter: { ...s.meter, energyUpdatedAt: '' } } : s,
