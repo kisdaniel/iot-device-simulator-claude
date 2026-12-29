@@ -82,6 +82,7 @@ interface Device {
   shelly?: ShellyConfig;
   tasmota?: TasmotaConfig;
   fronius?: FroniusConfig;
+  phase?: 'L1' | 'L2' | 'L3';  // csak egyfázisú eszköznél (1PM, 2PM, Tasmota, Primo); alap: L1
   switches: SwitchState[];    // 1PM: 1, 2PM: 2, Tasmota: relayCount
   sensors: TemperatureState[]; // Shelly Add-on, ill. Tasmota DS18B20
   channels?: EnergyChannelState[]; // energiamérő-csatornák: 3EM-63 A, B, C; Fronius Smart Meter fázisai
@@ -175,7 +176,7 @@ interface TemperatureState {
 | Tábla | Oszlopok |
 | --- | --- |
 | `settings` | `key`, `value` (JSON): brokerbeállítás |
-| `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `state` (JSON, típusfüggő futási állapot: `{ channels }`, Froniusnál `{ channels, inverter }`; NULL, ha nincs), `created_at`, `updated_at` |
+| `devices` | `id`, `name`, `type`, `enabled`, `config` (JSON: `ShellyConfig` vagy `TasmotaConfig`), `state` (JSON, típusfüggő futási állapot: `{ channels }`, Froniusnál `{ channels, inverter }`; NULL, ha nincs), `phase` (L1, L2, L3; háromfázisú eszköznél NULL; migráció: `DevicePhase1797000000000`, a meglévő egyfázisú eszközök L1-et kapnak), `created_at`, `updated_at` |
 | `switches` | `device_id`, `idx`, `output`, `source`, valamint a `MeterState` mezői (mérő nélkül NULL) |
 | `temperature_sensors` | `device_id`, `idx`, `address`, `tc`, `error` |
 | `switch_groups` | `id`, `name`, `mqtt_name` (egyedi, `COLLATE NOCASE` indexszel), `created_at`, `updated_at` |
@@ -526,7 +527,7 @@ A tagságnak csak az eszközre van idegen kulcsa, a `switches` táblára nincs, 
 
 A `GET /api/broker` válaszában a `managedByEnv` mező jelzi, ha a beállítás környezeti változóból jön; ilyenkor a `PUT /api/broker` 409-et ad.
 
-**Validáció.** Fronius `deviceId` `^[a-z0-9][a-z0-9-]{0,62}$`, `pvPower` 0–30 000 W, `batteryPower` ±15 000 W, `soc` 0–100. Csatorna `power` −20 000…20 000 W; a 3EM-63 csak Gen3-ként vehető fel, Add-onnal 400; `emProfile` csak 3EM-63-nál adható meg. `loadPower` 0–10 000 W, `voltage` 0–300 V, `powerFactor` 0–1, `frequency` 45–65 Hz, `tC` −55…125, `relayCount` 1–8, `sensorCount` 0–5 (Shelly Add-on), ill. 0–8 (Tasmota), `telePeriod` 10–3600. A topicokban tilos a `#`, `+` és a szóköz. Hibás törzsre 400 megy vissza mezőszintű hibalistával, ismeretlen eszközre 404.
+**Validáció.** `phase` L1, L2 vagy L3, csak egyfázisú eszköznél (`isSinglePhaseDevice`: nem 3EM-63 és nem háromfázisú Fronius); háromfázisúnál megadva 400. A Fronius fázisszámának 1 → 3 váltásakor a fázis lekerül, 3 → 1 váltáskor L1 lesz. Fronius `deviceId` `^[a-z0-9][a-z0-9-]{0,62}$`, `pvPower` 0–30 000 W, `batteryPower` ±15 000 W, `soc` 0–100. Csatorna `power` −20 000…20 000 W; a 3EM-63 csak Gen3-ként vehető fel, Add-onnal 400; `emProfile` csak 3EM-63-nál adható meg. `loadPower` 0–10 000 W, `voltage` 0–300 V, `powerFactor` 0–1, `frequency` 45–65 Hz, `tC` −55…125, `relayCount` 1–8, `sensorCount` 0–5 (Shelly Add-on), ill. 0–8 (Tasmota), `telePeriod` 10–3600. A topicokban tilos a `#`, `+` és a szóköz. Hibás törzsre 400 megy vissza mezőszintű hibalistával, ismeretlen eszközre 404.
 
 **SSE események.** A frontend induláskor egyszer lekéri a listát, utána az eseményekből frissít.
 
@@ -890,10 +891,11 @@ A `buildEnergyMonitorConfig` (`backend/src/energy-monitor/`) a futó eszközökb
 | Fronius GEN24 | forrás: `fronius-gen24`, `host: <szimulátor>/api/fronius/<deviceId>`, `deviceId: <inverterDeviceId>`, `pollIntervalMs: 2000`, `timeoutMs: 1500`, háromfázisúnál `phaseWeightsIntervalMs: 20000`, egyfázisúnál `phase` |
 | Fronius Smart Meter (ha ez a hálózati mérő) | hálózat: `fronius-meter`, ugyanazzal a `host`-tal, `deviceId: <meterDeviceId>`; ha nem ez a hálózati mérő, kimarad (az energiamonitor csak hálózati mérőként ismeri), figyelmeztetéssel |
 | Shelly 3EM-63 | hálózat vagy fogyasztó: `shelly-3em-gen3`, `topicPrefix`, `profile` (`triphase`/`monophase`), `phases: 3` |
-| Shelly 1PM/2PM | fogyasztó kimenetenként: `shelly-gen2`, `component: switch:N`, `phases: 1`, `phase` (alap: L1) |
+| Shelly 1PM/2PM | fogyasztó kimenetenként: `shelly-gen2`, `component: switch:N`, `phases: 1`, `phase` (alap: az eszköz fázisa) |
 | Tasmota mérővel | hálózat vagy fogyasztó: `tasmota`, `topic`, `fullTopic`, `phases: 1`, `phase`; az egyetlen `ENERGY` blokk az egész eszközt méri. Mérő nélkül kimarad |
 
 - **Azonosítók.** A névből képzett, ékezet nélküli `[a-z0-9-]` azonosító, ütközéskor `-2`, `-3` utótaggal; a `rest` és a `house` foglalt.
+- **Fázis.** Egyfázisú mérőnél a felületen választott (`phases[<kulcs>]`), különben az eszköznél elmentett `phase`, végül L1.
 - **Hálózati mérő.** `gridId` elhagyva: az első Fronius Smart Meter, majd az első 3EM-63; `null`: nincs (szigetüzem, figyelmeztetéssel). Jelöltek: Fronius mérővel, 3EM-63, mérős Tasmota.
 - **Fejléc és alapértékek.** `mqtt` (`url`, `username`, `clientId: energy-monitor`; a jelszó soha nincs benne), `shellyPollIntervalMs: 15000`, `tasmotaPollIntervalMs: 10000`, `energy: { enabled: true, timeZone }` (a szerver `TZ`-je). A lekapcsolt eszköz benne marad, figyelmeztetéssel.
 - **Cél.** A felület adja a brokert és a szimulátor címét: compose-hoz `mqtt://mosquitto:1883` (vagy a külső broker) és `http://simulator:3000` (szimulátor nélkül `http://host.docker.internal:3000`); önállóan a szimulátor brokerbeállítása és a böngésző által látott cím. A compose-ban a broker címét úgyis az `MQTT_URL` adja.
