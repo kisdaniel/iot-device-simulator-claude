@@ -9,6 +9,7 @@ Shelly (1PM, 2PM, Add-on; Gen2, Gen3, Gen4) és Tasmota eszközök szimulációj
 - [Specifikáció](docs/specifikacio.md): mit tud a szimulátor, követelmények
 - [Technikai specifikáció](docs/technikai-specifikacio.md): architektúra, adatmodell, MQTT-viselkedés, REST API, konfiguráció
 - [Energiamonitor](energy-monitor/README.md), [specifikációja](docs/energiamonitor-specifikacio.md) és [konfigurációs referenciája](docs/energiamonitor-konfiguracio.md): külön alkalmazás, amely Shelly és Fronius mérők alapján élőben mutatja a ház energiafolyamát
+- [Fossibot BLE → MQTT híd](fossibot-bridge/README.md) és [specifikációja](docs/fossibot-bridge-specifikacio.md): konténerben futó kis szolgáltatás, amely Bluetooth-on kiolvassa a FOSSiBOT powerbox adatait, és MQTT-re teszi őket
 
 ## Indítás Dockerrel
 
@@ -33,29 +34,29 @@ npm run start:backend       # NestJS, http://localhost:3000
 npm run start:frontend      # Angular, http://localhost:4200 (az /api hívásokat a 3000-es portra proxyzza)
 ```
 
-| Parancs | Mit csinál |
-| --- | --- |
-| `npm run build` | Minden csomag fordítása |
-| `npm test` | Egységtesztek (backend és frontend) |
+| Parancs            | Mit csinál                                                   |
+| ------------------ | ------------------------------------------------------------ |
+| `npm run build`    | Minden csomag fordítása                                      |
+| `npm test`         | Egységtesztek (backend és frontend)                          |
 | `npm run test:e2e` | A backend API-tesztjei memóriabeli adatbázissal és brokerrel |
-| `npm run lint` | A backend statikus ellenőrzése |
+| `npm run lint`     | A backend statikus ellenőrzése                               |
 
 ## Konfiguráció
 
-| Változó | Alap | Jelentés |
-| --- | --- | --- |
-| `PORT` | `3000` | HTTP port (API és frontend) |
-| `DATA_DIR` | `./data` | A `simulator.sqlite` helye |
-| `MQTT_URL` | – | Brokercím, pl. `mqtt://mosquitto:1883`. Ha meg van adva, a brokerbeállítás a felületen csak olvasható |
-| `MQTT_USERNAME`, `MQTT_PASSWORD` | – | Hitelesítés |
-| `MQTT_PASSWORD_FILE` | – | A jelszó fájlból (Docker secret) |
-| `MQTT_CA_FILE` | – | Saját CA-tanúsítvány `mqtts` kapcsolathoz |
-| `MQTT_REJECT_UNAUTHORIZED` | `true` | `false` esetén a tanúsítvány nincs ellenőrizve |
-| `MQTT_CLIENT_ID` | `iot-simulator-<véletlen>` | A közös MQTT-kapcsolat kliensazonosítója |
-| `CONFIG_FILE` | – | Indításkor importálandó JSON konfiguráció (pl. a felületről exportált fájl) |
-| `CONFIG_IMPORT_MODE` | `seed` | `seed`: csak üres adatbázisba tölt; `merge`: létrehoz és frissít; `replace`: az eszközlista pontosan a fájl tartalma lesz |
-| `MESSAGE_LOG_SIZE` | `200` | Eszközönként megőrzött MQTT-üzenetek száma |
-| `LOG_LEVEL` | `info` | `error`, `warn`, `info` vagy `debug` |
+| Változó                          | Alap                       | Jelentés                                                                                                                  |
+| -------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                           | `3000`                     | HTTP port (API és frontend)                                                                                               |
+| `DATA_DIR`                       | `./data`                   | A `simulator.sqlite` helye                                                                                                |
+| `MQTT_URL`                       | –                          | Brokercím, pl. `mqtt://mosquitto:1883`. Ha meg van adva, a brokerbeállítás a felületen csak olvasható                     |
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | –                          | Hitelesítés                                                                                                               |
+| `MQTT_PASSWORD_FILE`             | –                          | A jelszó fájlból (Docker secret)                                                                                          |
+| `MQTT_CA_FILE`                   | –                          | Saját CA-tanúsítvány `mqtts` kapcsolathoz                                                                                 |
+| `MQTT_REJECT_UNAUTHORIZED`       | `true`                     | `false` esetén a tanúsítvány nincs ellenőrizve                                                                            |
+| `MQTT_CLIENT_ID`                 | `iot-simulator-<véletlen>` | A közös MQTT-kapcsolat kliensazonosítója                                                                                  |
+| `CONFIG_FILE`                    | –                          | Indításkor importálandó JSON konfiguráció (pl. a felületről exportált fájl)                                               |
+| `CONFIG_IMPORT_MODE`             | `seed`                     | `seed`: csak üres adatbázisba tölt; `merge`: létrehoz és frissít; `replace`: az eszközlista pontosan a fájl tartalma lesz |
+| `MESSAGE_LOG_SIZE`               | `200`                      | Eszközönként megőrzött MQTT-üzenetek száma                                                                                |
+| `LOG_LEVEL`                      | `info`                     | `error`, `warn`, `info` vagy `debug`                                                                                      |
 
 **JSON konfiguráció.** A Beállítások oldalon a teljes konfiguráció JSON fájlba exportálható (választhatóan a pillanatnyi állapottal, a broker jelszava nélkül), és ugyanott importálható. Az import előbb előnézetet mutat (mi jön létre, mi frissül, mi törlődik), és csak megerősítés után ír; hibás fájlnál semmi nem változik. Ugyanez a fájl `CONFIG_FILE`-ként indításkor is betölthető; mintának a [config/devices.json](config/devices.json) szolgál, a `docker-compose.yml` kikommentelt sorai mutatják a csatolását. A formátumot a technikai specifikáció „JSON konfiguráció: import és export” szakasza írja le.
 
@@ -69,6 +70,7 @@ docker/     a Mosquitto broker konfigurációja
 config/     minta eszközlista a CONFIG_FILE-hoz
 docs/       specifikációk
 energy-monitor/  önálló energiamonitor (saját backend, frontend és Docker-kép)
+fossibot-bridge/ Fossibot BLE → MQTT híd (Node.js, saját Docker-kép)
 ```
 
 ## Commitok

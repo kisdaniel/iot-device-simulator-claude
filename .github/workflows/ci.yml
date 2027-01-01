@@ -46,3 +46,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t iot-device-simulator .
       - run: docker build -f energy-monitor/Dockerfile -t energy-monitor .
+      - run: docker build -f fossibot-bridge/Dockerfile -t fossibot-bridge .

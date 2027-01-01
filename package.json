@@ -10,12 +10,13 @@
     "frontend",
     "energy-monitor/shared",
     "energy-monitor/backend",
-    "energy-monitor/frontend"
+    "energy-monitor/frontend",
+    "fossibot-bridge"
   ],
   "scripts": {
-    "build": "npm run build -w shared && npm run build -w backend && npm run build -w frontend && npm run build:energy",
-    "test": "npm run test -w backend && npm run test -w frontend -- --watch=false && npm run test -w energy-monitor/backend && npm run test -w energy-monitor/frontend -- --watch=false",
-    "lint": "npm run lint -w backend && npm run lint -w energy-monitor/backend",
+    "build": "npm run build -w shared && npm run build -w backend && npm run build -w frontend && npm run build:energy && npm run build -w fossibot-bridge",
+    "test": "npm run test -w backend && npm run test -w frontend -- --watch=false && npm run test -w energy-monitor/backend && npm run test -w energy-monitor/frontend -- --watch=false && npm run test -w fossibot-bridge",
+    "lint": "npm run lint -w backend && npm run lint -w energy-monitor/backend && npm run lint -w fossibot-bridge",
     "start:backend": "npm run start:dev -w backend",
     "start:frontend": "npm start -w frontend",
     "prepare": "husky || true",

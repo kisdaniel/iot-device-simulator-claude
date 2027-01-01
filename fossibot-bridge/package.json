@@ -1,0 +1,27 @@
+{
+  "name": "fossibot-bridge",
+  "version": "0.1.0",
+  "description": "FOSSiBOT F2400 BLE → MQTT híd",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "simulate": "SIMULATE=1 node dist/main.js",
+    "scan": "node dist/scan.js",
+    "lint": "oxlint --type-aware src/",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "mqtt": "^5.16.1",
+    "node-ble": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "oxlint": "^1.58.0",
+    "oxlint-tsgolint": "^7.0.2001",
+    "typescript": "^6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fossibot-bridge
+  labels:
+    app.kubernetes.io/name: fossibot-bridge
+spec:
+  replicas: 1 # a powerboxhoz egyszerre csak egy BLE-kapcsolat lehet
+  strategy:
+    type: Recreate # a régi pod elengedi a kapcsolatot, mielőtt az új csatlakozna
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fossibot-bridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fossibot-bridge
+    spec:
+      # Arra a gépre kell kerülnie, amelyiknek a Bluetooth-a eléri a powerboxot.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - raspberrypi4-docker1 # a powerbox melletti gép neve (kubectl get nodes)
+      # Privát GHCR képhez:
+      # imagePullSecrets:
+      #   - name: ghcr-pull
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: fossibot-bridge
+          image: fossibot-bridge # a kustomization.yaml images része cseréli
+          imagePullPolicy: Always
+          ports:
+            - name: health
+              containerPort: 8080
+          env:
+            - name: FOSSIBOT_MAC
+              value: 'AA:BB:CC:DD:EE:FF' # a powerbox címe (npm run scan, lásd README)
+            - name: MQTT_URL
+              value: mqtt://mosquitto.mqtt.svc.cluster.local:1883 # a saját brokered címe
+            # - name: MQTT_TOPIC
+            #   value: fossibot/f2400
+            # - name: POLL_INTERVAL_MS
+            #   value: '30000'
+          # MQTT_USERNAME / MQTT_PASSWORD, ha a broker kéri:
+          #   microk8s kubectl -n energy-monitor create secret generic fossibot-bridge-mqtt \
+          #     --from-literal=MQTT_USERNAME=... --from-literal=MQTT_PASSWORD=...
+          envFrom:
+            - secretRef:
+                name: fossibot-bridge-mqtt
+                optional: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: health
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+          # Root felhasználó kell a BlueZ D-Bus-szabályai miatt, de jogosultság nélkül.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ['ALL']
+          volumeMounts:
+            - name: dbus
+              mountPath: /run/dbus
+              readOnly: true
+      volumes:
+        # A gép rendszerbusza; a könyvtárat csatoljuk, hogy a dbus újraindulása
+        # (új socket) után is működjön.
+        - name: dbus
+          hostPath:
+            path: /run/dbus
+            type: Directory
