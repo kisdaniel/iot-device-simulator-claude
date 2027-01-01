@@ -115,6 +115,32 @@ majd `docker run --user 1000 …` (a gépen az 1000-es felhasználó ne legyen m
 Ha a gépen AppArmor fut, és a konténer nem éri el a D-Bust (`Access denied`), a konténerre
 `--security-opt apparmor=unconfined` (Kubernetesben `appArmorProfile: {type: Unconfined}`) kell.
 
+### Docker Compose
+
+A [deploy/docker-compose](deploy/docker-compose) a hidat egy gépen futtatja (pl. a powerbox
+melletti Raspberry Pi-n), Kubernetes nélkül:
+
+```sh
+cd fossibot-bridge/deploy/docker-compose
+cp fossibot.env.example fossibot.env   # FOSSIBOT_MAC, MQTT_URL (nincs a gitben)
+docker compose up -d                   # a kész GHCR-képpel; helyben építve: up -d --build
+docker compose logs -f
+```
+
+A powerbox címe ugyanitt kereshető: `docker compose run --rm fossibot-bridge node dist/scan.js`.
+
+Powerbox nélküli kipróbáláshoz van egy saját broker is (`broker` profil): a `fossibot.env`-ben
+`SIMULATE=1` és `MQTT_URL=mqtt://mosquitto:1883`, majd
+
+```sh
+docker compose --profile broker up -d --build
+docker compose exec mosquitto mosquitto_sub -t 'fossibot/#' -v
+```
+
+Ha a broker ugyanazon a gépen fut a compose-on kívül, a konténerből nem `localhost`-ként
+érhető el: a gép IP-címét kell megadni, vagy a `network_mode: host` sort bekapcsolni.
+Docker Desktopon (macOS, Windows) nincs BlueZ, ott csak a szimuláció működik.
+
 ### Kubernetes
 
 A [deploy/kubernetes](deploy/kubernetes) az energiamonitor névterébe telepíti a hidat, arra a

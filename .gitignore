@@ -14,3 +14,5 @@ energy-monitor/config/energy.yaml
 # Az energiamonitor Kubernetes-telepítésének helyi fájljai (jelszó, saját konfiguráció)
 energy-monitor/deploy/kubernetes/energy.yaml
 energy-monitor/deploy/kubernetes/secret.env
+# A Fossibot híd helyi docker compose beállításai (MAC-cím, MQTT-jelszó)
+fossibot-bridge/deploy/docker-compose/fossibot.env

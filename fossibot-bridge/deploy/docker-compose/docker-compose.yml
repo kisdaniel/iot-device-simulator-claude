@@ -1,0 +1,59 @@
+# Fossibot BLE → MQTT híd helyi gépen (pl. a powerbox melletti Raspberry Pi-n).
+#
+# Előkészítés (ebben a könyvtárban):
+#   cp fossibot.env.example fossibot.env     # FOSSIBOT_MAC, MQTT_URL beírása
+#
+# Indítás a kész GHCR-képpel:
+#   docker compose up -d
+# Helyben építve (a forrásból):
+#   docker compose up -d --build
+# Kipróbálás powerbox nélkül, a compose saját brokerével: a fossibot.env-ben
+# SIMULATE=1 és MQTT_URL=mqtt://mosquitto:1883, majd
+#   docker compose --profile broker up -d --build
+#   docker compose exec mosquitto mosquitto_sub -t 'fossibot/#' -v
+#
+# A gépen futnia kell a bluetoothd-nek (bluez csomag), és a híd a gép D-Busán át
+# éri el. Docker Desktopon (macOS, Windows) nincs BlueZ: ott csak a szimuláció megy.
+name: fossibot-bridge
+
+services:
+  fossibot-bridge:
+    image: ${FOSSIBOT_BRIDGE_IMAGE:-ghcr.io/kisdaniel/fossibot-bridge:latest}
+    build:
+      context: ../../..
+      dockerfile: fossibot-bridge/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: fossibot.env
+        required: false
+    depends_on:
+      # Csak ha a broker profil is fut; enélkül figyelmen kívül marad.
+      mosquitto:
+        condition: service_started
+        required: false
+    volumes:
+      # A gép rendszerbusza (BlueZ). Privileged mód és host hálózat nem kell.
+      - /run/dbus:/run/dbus:ro
+    # Ha a broker ugyanezen a gépen, a compose-on kívül fut (mqtt://localhost:1883),
+    # a konténer localhostja nem a gépé: ilyenkor vagy a gép IP-címét add meg, vagy
+    # kapcsold be a host hálózatot:
+    # network_mode: host
+    # A /health végpont elérése a gépről (a kép HEALTHCHECK-je enélkül is működik):
+    # ports:
+    #   - "8080:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+
+  # Helyi broker kipróbáláshoz: docker compose --profile broker up
+  # Ekkor a fossibot.env-ben: MQTT_URL=mqtt://mosquitto:1883
+  mosquitto:
+    image: eclipse-mosquitto:2
+    profiles: [broker]
+    restart: unless-stopped
+    ports:
+      - '1883:1883'
+    volumes:
+      - ../../../docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
