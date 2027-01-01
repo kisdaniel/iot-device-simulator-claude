@@ -1,0 +1,14 @@
+# Fossibot BLE → MQTT híd Kubernetesre (microk8s), az energiamonitor névterében.
+# Telepítés: microk8s kubectl apply -k fossibot-bridge/deploy/kubernetes
+# Előtte a deployment.yaml-ban: gép neve, FOSSIBOT_MAC, MQTT_URL (lásd README.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: energy-monitor
+
+resources:
+  - deployment.yaml
+
+images:
+  - name: fossibot-bridge
+    newName: ghcr.io/kisdaniel/fossibot-bridge # vagy localhost:32000/fossibot-bridge (microk8s registry)
+    newTag: latest
