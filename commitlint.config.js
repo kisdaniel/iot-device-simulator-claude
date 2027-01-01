@@ -18,6 +18,7 @@ export default {
         'docker',
         'docs',
         'energy',
+        'fossibot',
       ],
     ],
     'header-max-length': [2, 'always', 72],
